@@ -25,12 +25,10 @@ jobs:
           sudo mkdir -p /opt/pacbrew-tmp /opt/ps5-sdk-tmp
           sudo chmod -R 777 /opt/pacbrew-tmp /opt/ps5-sdk-tmp
           
-          # 1. Komplettes PacBrew-Bundle laden & entpacken
           gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-dev.tar.gz" -D /tmp
           tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-tmp
           sudo ln -sfn /opt/pacbrew-tmp/opt/ps5-payload-sdk /opt/ps5-payload-sdk
           
-          # 2. SDK-Repo-ZIP für prospero.cmake & make_fself.py laden
           gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
           unzip -q -d /opt/ps5-sdk-tmp /tmp/*.zip
 
@@ -40,7 +38,7 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-           - name: Build ECWolf for PS5
+      - name: Build ECWolf for PS5
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
           GH_TOKEN: ${{ github.token }}
@@ -49,7 +47,6 @@ jobs:
           LIB_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib"
           INC_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/include"
           
-          # Falls libSDL2_net.a fehlt, direkt bauen & Symlinks für .so anlegen
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
             echo "Baue libSDL2_net.a..."
             gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
@@ -61,15 +58,12 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # INTERFACE_SDL2_SHARED entfernen & LocateSDL2.cmake für statisches SDL2 patchen
           find /opt/pacbrew-tmp -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
-          # PS5-Patch für wl_iwad_picker.cpp (fehlende wait.h Makros auf PS5)
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # Generierte x86_64-Header (arith.h & gd_qnan.h) aus dem Host-Build übernehmen
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
           cp -f build-host/deps/gdtoa/gd_qnan.h deps/gdtoa/ || true
           
@@ -93,7 +87,6 @@ jobs:
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
-
 
       - name: Package PPSA99500 Structure & Sign eboot.bin
         env:
