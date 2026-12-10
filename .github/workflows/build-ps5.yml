@@ -16,51 +16,23 @@ jobs:
       - name: Install Host Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config zstd
+          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config
 
-      - name: Download PS5 Payload SDK & PacBrew Libraries
+      - name: Download Complete PacBrew PS5 SDK Bundle
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo mkdir -p /opt/ps5-sdk-raw /opt/pacbrew-raw
-          sudo chmod -R 777 /opt/ps5-sdk-raw /opt/pacbrew-raw
+          sudo mkdir -p /opt/pacbrew-bundle
+          sudo chmod -R 777 /opt/pacbrew-bundle
           
-          # Aktuelles PS5 Payload SDK herunterladen & entpacken
-          gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
-          unzip -q -d /opt/ps5-sdk-raw /tmp/*.zip
+          # Komplettes vorkompiliertes SDK + SDL2-Bundle herunterladen
+          gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-dev.tar.gz" -D /tmp
+          tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-bundle
           
-          SDK_DIR=$(find /opt/ps5-sdk-raw -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
-          echo "Gefundenes SDK unter: $SDK_DIR"
+          # SDK-Pfad verlinken
+          SDK_DIR=$(find /opt/pacbrew-bundle -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
+          echo "Gefundenes Komplett-SDK unter: $SDK_DIR"
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
-          mkdir -p /opt/ps5-payload-sdk/target
-          
-          # Ersten verfügbaren Release-Tag im pacbrew-repo ermitteln
-          PACBREW_TAG=$(gh release list -R ps5-payload-dev/pacbrew-repo --limit 1 --json tagName -q '.[0].tagName')
-          echo "Gefundener PacBrew Release-Tag: $PACBREW_TAG"
-          
-          # Alle benötigten PacBrew SDL2- & Audio-Pakete von diesem Tag laden
-          for pkg in SDL2 SDL2_mixer SDL2_net zlib bzip2 libogg libvorbis flac opus opusfile mpg123; do
-            gh release download "$PACBREW_TAG" -R ps5-payload-dev/pacbrew-repo -p "*${pkg}*.pkg.tar.zst" -D /tmp || true
-          done
-          
-          for f in /tmp/*.pkg.tar.zst; do
-            if [ -e "$f" ]; then
-              echo "Entpacke $f ..."
-              tar --use-compress-program=unzstd -xf "$f" -C /opt/pacbrew-raw
-            fi
-          done
-          
-          # Exakten Unterordner von SDL2 suchen und sicher ins SDK-Target kopieren
-          SDL2_CMAKE=$(find /opt/pacbrew-raw -name "sdl2-config.cmake" | head -n 1)
-          echo "Gefundene SDL2 CMake Datei: $SDL2_CMAKE"
-          if [ -n "$SDL2_CMAKE" ]; then
-            PKG_PAYLOAD_DIR=$(echo "$SDL2_CMAKE" | sed 's|/lib/cmake/SDL2/sdl2-config.cmake||')
-            cp -rn "$PKG_PAYLOAD_DIR"/. /opt/ps5-payload-sdk/target/
-          else
-            echo "FEHLER: sdl2-config.cmake nicht gefunden! Vorhandene Dateien in /tmp:"
-            ls -la /tmp/
-            exit 1
-          fi
 
       - name: Build ECWolf for PS5
         env:
