@@ -40,13 +40,24 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-      - name: Build ECWolf for PS5
+                - name: Build ECWolf for PS5
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
+          LIB_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib"
+          INC_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/include"
           
-          # Alle .cmake und .pc Dateien im PacBrew-Ordner bereinigen
+          # Falls libSDL2_net.a im PacBrew-Bundle fehlt, direkt aus SDL_net (SDL2) bauen
+          if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
+            echo "libSDL2_net.a fehlt im Bundle – baue SDL2_net direkt mit prospero-clang..."
+            git clone --depth 1 -b SDL2 https://github.com /tmp/SDL_net
+            prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
+            prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
+            rm -f SDLnet*.o
+          fi
+          
+          # Alle .cmake und .pc Dateien im PacBrew-Ordner von .so auf .a umstellen
           find /opt/pacbrew-tmp \( -iname "*.cmake" -o -iname "*.pc" \) -exec sed -i '/INTERFACE_SDL2_SHARED/d; s/\.so\b/.a/g' {} +
           
           # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
@@ -63,9 +74,9 @@ jobs:
           TOOLCHAIN_FILE="/opt/ps5-sdk-tmp/ps5-payload-sdk/toolchain/prospero.cmake"
           IMPORT_FILE="$(pwd)/build-host/ImportExecutables.cmake"
           
-          SDL2_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2"
-          SDL2_MIXER_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2_mixer"
-          SDL2_NET_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2_net"
+          SDL2_DIR="$LIB_DIR/cmake/SDL2"
+          SDL2_MIXER_DIR="$LIB_DIR/cmake/SDL2_mixer"
+          SDL2_NET_DIR="$LIB_DIR/cmake/SDL2_net"
           
           mkdir -p build && cd build
           cmake .. \
@@ -84,6 +95,7 @@ jobs:
           find . -type f \( -name "build.make" -o -name "link.txt" -o -name "*.cmake" \) -exec sed -i 's/libSDL2_net\.so/libSDL2_net.a/g; s/libSDL2_mixer\.so/libSDL2_mixer.a/g' {} +
           
           make -k -j$(nproc) || make -j1
+
 
 
 
