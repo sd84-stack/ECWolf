@@ -40,27 +40,29 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-      - name: Build ECWolf for PS5
+           - name: Build ECWolf for PS5
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
+          GH_TOKEN: ${{ github.token }}
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           LIB_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib"
           INC_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/include"
           
-          # Falls libSDL2_net.a im PacBrew-Bundle fehlt, direkt über gh repo clone bauen
+          # Falls libSDL2_net.a fehlt, direkt bauen & Symlinks für .so anlegen
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
-            echo "libSDL2_net.a fehlt – kompiliere SDL2_net direkt..."
+            echo "Baue libSDL2_net.a..."
             gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
             prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
           fi
           
-          # Alle .cmake und .pc Dateien im PacBrew-Ordner von .so auf .a umstellen
-          find /opt/pacbrew-tmp \( -iname "*.cmake" -o -iname "*.pc" \) -exec sed -i '/INTERFACE_SDL2_SHARED/d; s/\.so\b/.a/g' {} +
+          ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
+          [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
+          # INTERFACE_SDL2_SHARED entfernen & LocateSDL2.cmake für statisches SDL2 patchen
+          find /opt/pacbrew-tmp -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
@@ -90,11 +92,8 @@ jobs:
             -DINTERNAL_ZLIB=ON \
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
-            
-          # Direkt in den generierten Makefiles & Linker-Dateien .so auf .a umstellen
-          find . -type f \( -name "build.make" -o -name "link.txt" -o -name "*.cmake" \) -exec sed -i 's/libSDL2_net\.so/libSDL2_net.a/g; s/libSDL2_mixer\.so/libSDL2_mixer.a/g' {} +
-          
           make -k -j$(nproc) || make -j1
+
 
       - name: Package PPSA99500 Structure & Sign eboot.bin
         env:
