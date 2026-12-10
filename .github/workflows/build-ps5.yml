@@ -64,8 +64,9 @@ jobs:
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # PS5 chdir- & HOME-Patch in src/posix/i_main.cpp einfügen
-          sed -i 's/int main(/int main_ecwolf(/g' src/posix/i_main.cpp
+          # 1. Exakten PS5-Pfad direkt in filesys.cpp & i_main.cpp (mit Leerzeichen-Toleranz!) einbauen
+          sed -i 's|/usr/local/share/games/wolf3d|/data/homebrew/PPSA99500|g' src/filesys.cpp
+          sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
           printf '\nextern "C" int chdir(const char*);\nextern "C" int setenv(const char*, const char*, int);\nint main_ecwolf(int, char**);\nint main(int argc, char** argv) {\n    chdir("/data/homebrew/PPSA99500");\n    setenv("HOME", "/data/homebrew/PPSA99500", 1);\n    return main_ecwolf(argc, argv);\n}\n' >> src/posix/i_main.cpp
           
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
@@ -92,6 +93,8 @@ jobs:
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
+
+
       - name: Package PPSA99500 Structure, Icon & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
