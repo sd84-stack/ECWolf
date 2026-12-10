@@ -53,6 +53,9 @@ jobs:
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
+          # PS5-Patch für wl_iwad_picker.cpp (fehlende wait.h Makros auf PS5)
+          sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
+          
           # Generierte x86_64-Header (arith.h & gd_qnan.h) aus dem Host-Build übernehmen
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
           cp -f build-host/deps/gdtoa/gd_qnan.h deps/gdtoa/ || true
