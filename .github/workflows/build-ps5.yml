@@ -16,28 +16,26 @@ jobs:
       - name: Install Host Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config zstd jq
+          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config zstd
 
       - name: Download PS5 Payload SDK & PacBrew Libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo mkdir -p /opt/ps5-payload-sdk
           sudo chmod 777 /opt/ps5-payload-sdk
           
-          # Aktuelles PS5 Payload SDK via GitHub API laden
-          SDK_URL=$(curl -s "https://github.com" | jq -r '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' | head -n 1)
-          echo "Downloading SDK: $SDK_URL"
-          wget -q "$SDK_URL" -O /tmp/sdk.zip
-          unzip -q -d /opt /tmp/sdk.zip
+          # Aktuelles PS5 Payload SDK über GitHub CLI herunterladen
+          gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
+          unzip -q -d /opt /tmp/*.zip
           
-          # PacBrew Pakete (SDL2, SDL2_mixer, zlib, bzip2) via GitHub API laden
-          PACBREW_JSON=$(curl -s "https://github.com")
+          # PacBrew Pakete (SDL2, SDL2_mixer, zlib, bzip2) herunterladen
           for pkg in SDL2 SDL2_mixer zlib bzip2; do
-            PKG_URL=$(echo "$PACBREW_JSON" | jq -r --arg p "$pkg" '.assets[] | select(.name | test("^" + $p + "-[0-9].*\\.pkg\\.tar\\.zst$")) | .browser_download_url' | head -n 1)
-            if [ -n "$PKG_URL" ]; then
-              echo "Downloading $pkg: $PKG_URL"
-              wget -q "$PKG_URL" -O "/tmp/${pkg}.tar.zst"
-              tar --use-compress-program=unzstd -xf "/tmp/${pkg}.tar.zst" -C /opt/ps5-payload-sdk --strip-components=2 || true
-            fi
+            gh release download -R ps5-payload-dev/pacbrew-repo -p "${pkg}-[0-9]*.pkg.tar.zst" -D /tmp || true
+          done
+          
+          for f in /tmp/*.pkg.tar.zst; do
+            [ -e "$f" ] && tar --use-compress-program=unzstd -xf "$f" -C /opt/ps5-payload-sdk --strip-components=2 || true
           done
 
       - name: Build ECWolf for PS5
