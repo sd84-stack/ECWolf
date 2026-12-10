@@ -64,6 +64,10 @@ jobs:
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
+          # PS5 chdir- & HOME-Patch in src/posix/i_main.cpp einfügen
+          sed -i 's/int main(/int main_ecwolf(/g' src/posix/i_main.cpp
+          printf '\nextern "C" int chdir(const char*);\nextern "C" int setenv(const char*, const char*, int);\nint main_ecwolf(int, char**);\nint main(int argc, char** argv) {\n    chdir("/data/homebrew/PPSA99500");\n    setenv("HOME", "/data/homebrew/PPSA99500", 1);\n    return main_ecwolf(argc, argv);\n}\n' >> src/posix/i_main.cpp
+          
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
           cp -f build-host/deps/gdtoa/gd_qnan.h deps/gdtoa/ || true
           
