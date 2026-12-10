@@ -11,7 +11,7 @@ jobs:
 
     steps:
       - name: Checkout ECWolf
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Install Host Dependencies
         run: |
@@ -40,7 +40,7 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-                - name: Build ECWolf for PS5
+      - name: Build ECWolf for PS5
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
         run: |
@@ -48,10 +48,10 @@ jobs:
           LIB_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib"
           INC_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/include"
           
-          # Falls libSDL2_net.a im PacBrew-Bundle fehlt, direkt aus SDL_net (SDL2) bauen
+          # Falls libSDL2_net.a im PacBrew-Bundle fehlt, direkt über gh repo clone bauen
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
-            echo "libSDL2_net.a fehlt im Bundle – baue SDL2_net direkt mit prospero-clang..."
-            git clone --depth 1 -b SDL2 https://github.com /tmp/SDL_net
+            echo "libSDL2_net.a fehlt – kompiliere SDL2_net direkt..."
+            gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
             prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
@@ -96,10 +96,6 @@ jobs:
           
           make -k -j$(nproc) || make -j1
 
-
-
-
-
       - name: Package PPSA99500 Structure & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
@@ -138,7 +134,7 @@ jobs:
           EOF
 
       - name: Upload PPSA99500 Artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v4
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
