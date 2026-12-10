@@ -1,0 +1,88 @@
+name: Build ECWolf PS5 (PPSA99500)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master, main ]
+
+jobs:
+  build-ps5:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout ECWolf
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Host Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config
+
+      - name: Download PS5 Payload SDK & PacBrew Libraries
+        run: |
+          mkdir -p /opt/ps5-payload-sdk
+          wget -q https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip -O /tmp/sdk.zip
+          sudo unzip -q -d /opt /tmp/sdk.zip
+          wget -q https://github.com -O /tmp/pacbrew.tar.gz
+          sudo tar -xzf /tmp/pacbrew.tar.gz -C /opt/ps5-payload-sdk
+
+      - name: Build ECWolf for PS5
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+        run: |
+          mkdir -p build && cd build
+          $PS5_PAYLOAD_SDK/bin/ps5-payload-cmake .. \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFORCE_SDL12=OFF \
+            -DINTERNAL_ZLIB=OFF \
+            -DINTERNAL_BZIP2=OFF \
+            -DINTERNAL_JPEG=OFF
+          make -j$(nproc)
+
+      - name: Package PPSA99500 Structure & Sign eboot.bin
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+        run: |
+          mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
+          
+          # ELF in unsignierte PS5 FSELF (eboot.bin) umwandeln
+          python3 $PS5_PAYLOAD_SDK/samples/install_app/make_fself.py build/ecwolf dist/PPSA99500/eboot.bin
+          
+          # ecwolf.pk3 und benötigte Runtime-Bibliotheken kopieren
+          cp build/ecwolf.pk3 dist/PPSA99500/
+          cp $PS5_PAYLOAD_SDK/target/lib/*.prx dist/PPSA99500/sce_module/ || true
+          
+          # Minimal-param.json für ShadowMountPlus erstellen
+          cat << 'EOF' > dist/PPSA99500/sce_sys/param.json
+          {
+            "applicationCategoryType": 0,
+            "applicationDrmType": "standard",
+            "attribute": 0,
+            "attribute2": 0,
+            "attribute3": 4,
+            "conceptId": "99500",
+            "contentBadgeType": 0,
+            "contentId": "IV0000-PPSA99500_00-ECWOLFPORTPS5000",
+            "contentVersion": "01.000.000",
+            "downloadDataSize": 0,
+            "localizedParameters": {
+              "defaultLanguage": "de-DE",
+              "de-DE": {
+                "titleName": "ECWolf (Wolfenstein 3D)"
+              },
+              "en-US": {
+                "titleName": "ECWolf (Wolfenstein 3D)"
+              }
+            },
+            "masterVersion": "01.00",
+            "titleId": "PPSA99500"
+          }
+          EOF
+
+      - name: Upload PPSA99500 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ECWolf-PS5-PPSA99500
+          path: dist/PPSA99500/
