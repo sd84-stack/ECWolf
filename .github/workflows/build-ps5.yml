@@ -16,7 +16,7 @@ jobs:
       - name: Install Host Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config libsdl2-dev libsdl2-mixer-dev libsdl2-net-dev zlib1g-dev libbz2-dev libjpeg-dev
+          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 python3-pil unzip wget git pkg-config libsdl2-dev libsdl2-mixer-dev libsdl2-net-dev zlib1g-dev libbz2-dev libjpeg-dev
 
       - name: Download PacBrew PS5 SDK & Libraries
         env:
@@ -93,17 +93,44 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
 
-      - name: Package PPSA99500 Structure & Sign eboot.bin
+      - name: Package PPSA99500 Structure, Icon & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
         run: |
           mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
           cp build/ecwolf dist/PPSA99500/ecwolf.elf
+          
+          # ECWolf-Icon herunterladen & sauber als 512x512 RGBA PNG (PS5-Format) speichern
+          wget -q "https://githubusercontent.com" -O /tmp/ecwolf_raw.png
+          python3 -c 'from PIL import Image; img = Image.open("/tmp/ecwolf_raw.png").convert("RGBA").resize((512, 512), Image.Resampling.LANCZOS); img.save("dist/PPSA99500/sce_sys/icon0.png", "PNG"); img.save("dist/PPSA99500/icon0.png", "PNG")'
+          
+          # homebrew.js mit eigenem Icon für WebSrv / Homebrew Launcher anlegen
+          cat << 'EOF' > dist/PPSA99500/homebrew.js
+          async function main() {
+              const dir = '/data/homebrew/PPSA99500';
+              return {
+                  mainText: "ECWolf",
+                  secondaryText: "Wolfenstein 3D Engine",
+                  icon: dir + '/icon0.png',
+                  onclick: async () => {
+                      return {
+                          path: dir + '/ecwolf.elf',
+                          cwd: dir,
+                          env: { HOME: dir }
+                      };
+                  }
+              };
+          }
+          EOF
+          
+          # FSELF (eboot.bin) signieren
           python3 -c 'd = bytearray(open("build/ecwolf", "rb").read()); d[16:18] = (0xFE00).to_bytes(2, "little"); open("build/ecwolf_ps5.elf", "wb").write(d)'
           FSELF_SCRIPT=$(find /opt/ps5-sdk-tmp /opt/pacbrew-tmp -name "make_fself.py" | head -n 1)
           python3 "$FSELF_SCRIPT" --ptype fake build/ecwolf_ps5.elf dist/PPSA99500/eboot.bin
+          
           cp build/ecwolf.pk3 dist/PPSA99500/
           find /opt/pacbrew-tmp /opt/ps5-sdk-tmp -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
+          
           cat << 'EOF' > dist/PPSA99500/sce_sys/param.json
           {
             "applicationCategoryType": 0,
