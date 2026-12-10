@@ -30,7 +30,7 @@ jobs:
           tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-bundle
           
           # SDK-Pfad verlinken
-          SDK_DIR=$(find /opt/pacbrew-bundle -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
+          SDK_DIR=$(find /opt/pacbrew-bundle -maxdepth 4 -name "toolchain" -type d | head -n 1 | xargs dirname)
           echo "Gefundenes Komplett-SDK unter: $SDK_DIR"
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
 
@@ -39,13 +39,24 @@ jobs:
           PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
-          TOOLCHAIN_FILE=$(find "$PS5_PAYLOAD_SDK" -name "*.cmake" | grep -E "ps5|prospero|toolchain" | head -n 1)
-          echo "Nutze Toolchain: $TOOLCHAIN_FILE"
+          TOOLCHAIN_FILE=$(find /opt/pacbrew-bundle -name "*.cmake" | grep -E "ps5|prospero|toolchain" | head -n 1)
+          
+          # Exakte Pfade für SDL2, SDL2_mixer und SDL2_net im Bundle suchen
+          SDL2_DIR=$(find /opt/pacbrew-bundle -name "sdl2-config.cmake" | head -n 1 | xargs dirname)
+          SDL2_MIXER_DIR=$(find /opt/pacbrew-bundle -name "sdl2_mixer-config.cmake" | head -n 1 | xargs dirname)
+          SDL2_NET_DIR=$(find /opt/pacbrew-bundle -name "sdl2_net-config.cmake" | head -n 1 | xargs dirname)
+          
+          echo "Toolchain: $TOOLCHAIN_FILE"
+          echo "SDL2_DIR: $SDL2_DIR"
+          echo "SDL2_MIXER_DIR: $SDL2_MIXER_DIR"
+          echo "SDL2_NET_DIR: $SDL2_NET_DIR"
           
           mkdir -p build && cd build
           cmake .. \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
-            -DCMAKE_PREFIX_PATH="$PS5_PAYLOAD_SDK/target" \
+            -DSDL2_DIR="$SDL2_DIR" \
+            -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
+            -DSDL2_net_DIR="$SDL2_NET_DIR" \
             -DCMAKE_BUILD_TYPE=Release \
             -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
@@ -59,10 +70,10 @@ jobs:
         run: |
           mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
           
-          FSELF_SCRIPT=$(find "$PS5_PAYLOAD_SDK" -name "make_fself.py" | head -n 1)
+          FSELF_SCRIPT=$(find /opt/pacbrew-bundle -name "make_fself.py" | head -n 1)
           python3 "$FSELF_SCRIPT" build/ecwolf dist/PPSA99500/eboot.bin
           cp build/ecwolf.pk3 dist/PPSA99500/
-          find "$PS5_PAYLOAD_SDK" -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
+          find /opt/pacbrew-bundle -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
           
           cat << 'EOF' > dist/PPSA99500/sce_sys/param.json
           {
@@ -95,4 +106,3 @@ jobs:
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
-
