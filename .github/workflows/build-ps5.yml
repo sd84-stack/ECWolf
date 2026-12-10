@@ -34,9 +34,13 @@ jobs:
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
           mkdir -p /opt/ps5-payload-sdk/target
           
-          # Alle PacBrew SDL2- & Audio-Pakete mit korrektem Präfix (ps5-payload-*) laden
+          # Ersten verfügbaren Release-Tag im pacbrew-repo ermitteln
+          PACBREW_TAG=$(gh release list -R ps5-payload-dev/pacbrew-repo --limit 1 --json tagName -q '.[0].tagName')
+          echo "Gefundener PacBrew Release-Tag: $PACBREW_TAG"
+          
+          # Alle benötigten PacBrew SDL2- & Audio-Pakete von diesem Tag laden
           for pkg in SDL2 SDL2_mixer SDL2_net zlib bzip2 libogg libvorbis flac opus opusfile mpg123; do
-            gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-${pkg}-*.pkg.tar.zst" -D /tmp || true
+            gh release download "$PACBREW_TAG" -R ps5-payload-dev/pacbrew-repo -p "*${pkg}*.pkg.tar.zst" -D /tmp || true
           done
           
           for f in /tmp/*.pkg.tar.zst; do
@@ -119,3 +123,4 @@ jobs:
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
+
