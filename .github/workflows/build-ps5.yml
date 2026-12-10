@@ -12,29 +12,29 @@ jobs:
     steps:
       - name: Checkout ECWolf
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Install Host Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config zstd
+          sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config zstd jq
 
       - name: Download PS5 Payload SDK & PacBrew Libraries
         run: |
           sudo mkdir -p /opt/ps5-payload-sdk
           sudo chmod 777 /opt/ps5-payload-sdk
           
-          # Aktuelles PS5 Payload SDK herunterladen
-          SDK_URL=$(curl -s https://github.com | grep "browser_download_url.*zip" | cut -d '"' -f 4 | head -n 1)
+          # Aktuelles PS5 Payload SDK via GitHub API laden
+          SDK_URL=$(curl -s "https://github.com" | jq -r '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' | head -n 1)
+          echo "Downloading SDK: $SDK_URL"
           wget -q "$SDK_URL" -O /tmp/sdk.zip
           unzip -q -d /opt /tmp/sdk.zip
           
-          # Benötigte PacBrew-Pakete (SDL2, SDL2_mixer, zlib, bzip2) laden
-          export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
+          # PacBrew Pakete (SDL2, SDL2_mixer, zlib, bzip2) via GitHub API laden
+          PACBREW_JSON=$(curl -s "https://github.com")
           for pkg in SDL2 SDL2_mixer zlib bzip2; do
-            PKG_URL=$(curl -s https://github.com | grep "browser_download_url.*${pkg}-.*pkg.tar.zst" | cut -d '"' -f 4 | head -n 1)
+            PKG_URL=$(echo "$PACBREW_JSON" | jq -r --arg p "$pkg" '.assets[] | select(.name | test("^" + $p + "-[0-9].*\\.pkg\\.tar\\.zst$")) | .browser_download_url' | head -n 1)
             if [ -n "$PKG_URL" ]; then
+              echo "Downloading $pkg: $PKG_URL"
               wget -q "$PKG_URL" -O "/tmp/${pkg}.tar.zst"
               tar --use-compress-program=unzstd -xf "/tmp/${pkg}.tar.zst" -C /opt/ps5-payload-sdk --strip-components=2 || true
             fi
