@@ -92,7 +92,6 @@ jobs:
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
-
       - name: Package PPSA99500 Structure, Icon & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
@@ -100,11 +99,14 @@ jobs:
           mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
           cp build/ecwolf dist/PPSA99500/ecwolf.elf
           
-          # ECWolf-Icon herunterladen & sauber als 512x512 RGBA PNG (PS5-Format) speichern
-          wget -q "https://githubusercontent.com" -O /tmp/ecwolf_raw.png
-          python3 -c 'from PIL import Image; img = Image.open("/tmp/ecwolf_raw.png").convert("RGBA").resize((512, 512), Image.Resampling.LANCZOS); img.save("dist/PPSA99500/sce_sys/icon0.png", "PNG"); img.save("dist/PPSA99500/icon0.png", "PNG")'
+          # 512x512 PS5 App-Icon (icon0.png) im ECWolf-Stil erzeugen (oder eigenes icon0.png aus Repo nutzen)
+          if [ -f "icon0.png" ]; then
+            python3 -c 'from PIL import Image; img = Image.open("icon0.png").convert("RGBA").resize((512, 512)); img.save("dist/PPSA99500/sce_sys/icon0.png"); img.save("dist/PPSA99500/icon0.png")'
+          else
+            python3 -c 'from PIL import Image, ImageDraw; img = Image.new("RGBA", (512, 512), (10, 15, 35, 255)); d = ImageDraw.Draw(img); d.rectangle([20, 20, 492, 492], outline=(0, 60, 220, 255), width=14); d.polygon([(110, 260), (210, 310), (256, 440), (302, 310), (402, 260), (302, 210), (256, 140), (210, 210)], fill=(0, 50, 210, 255), outline=(255, 255, 255, 255)); img.save("dist/PPSA99500/sce_sys/icon0.png"); img.save("dist/PPSA99500/icon0.png")'
+          fi
           
-          # homebrew.js mit eigenem Icon für WebSrv / Homebrew Launcher anlegen
+          # homebrew.js mit Icon für WebSrv / Homebrew Launcher anlegen
           cat << 'EOF' > dist/PPSA99500/homebrew.js
           async function main() {
               const dir = '/data/homebrew/PPSA99500';
@@ -156,6 +158,7 @@ jobs:
             "titleId": "PPSA99500"
           }
           EOF
+
 
       - name: Upload PPSA99500 Artifact
         uses: actions/upload-artifact@v4
