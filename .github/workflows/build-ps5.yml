@@ -78,6 +78,7 @@ jobs:
           cmake .. \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
+            -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
             -DSDL2_DIR="$SDL2_DIR" \
             -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
             -DSDL2_net_DIR="$SDL2_NET_DIR" \
