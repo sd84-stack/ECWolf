@@ -22,26 +22,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo mkdir -p /opt/ps5-sdk-raw
-          sudo chmod 777 /opt/ps5-sdk-raw
+          sudo mkdir -p /opt/ps5-sdk-raw /opt/pacbrew-raw
+          sudo chmod -R 777 /opt/ps5-sdk-raw /opt/pacbrew-raw
           
           # Aktuelles PS5 Payload SDK herunterladen & entpacken
           gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
           unzip -q -d /opt/ps5-sdk-raw /tmp/*.zip
           
-          # Echten SDK-Hauptordner finden und nach /opt/ps5-payload-sdk verlinken
           SDK_DIR=$(find /opt/ps5-sdk-raw -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
           echo "Gefundenes SDK unter: $SDK_DIR"
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
           
-          # PacBrew Pakete (SDL2, SDL2_mixer, zlib, bzip2) herunterladen
-          for pkg in SDL2 SDL2_mixer zlib bzip2; do
+          # Alle PacBrew SDL2-Pakete (inkl. SDL2_net & Dependencies) herunterladen
+          for pkg in SDL2 SDL2_mixer SDL2_net zlib bzip2 libogg libvorbis flac opus opusfile mpg123; do
             gh release download -R ps5-payload-dev/pacbrew-repo -p "${pkg}-[0-9]*.pkg.tar.zst" -D /tmp || true
           done
           
+          # Pakete entpacken und Inhalt nach $SDK_DIR/target kopieren
           for f in /tmp/*.pkg.tar.zst; do
-            [ -e "$f" ] && tar --use-compress-program=unzstd -xf "$f" -C /opt/ps5-payload-sdk --strip-components=2 || true
+            if [ -e "$f" ]; then
+              echo "Entpacke $f ..."
+              tar --use-compress-program=unzstd -xf "$f" -C /opt/pacbrew-raw
+            fi
           done
+          
+          PKG_PAYLOAD_DIR=$(find /opt/pacbrew-raw -name "sdl2-config.cmake" | head -n 1 | sed 's|/lib/cmake/SDL2/sdl2-config.cmake||')
+          echo "Kopiere PacBrew Sysroot von $PKG_PAYLOAD_DIR nach /opt/ps5-payload-sdk/target/"
+          mkdir -p /opt/ps5-payload-sdk/target
+          cp -rn "$PKG_PAYLOAD_DIR"/* /opt/ps5-payload-sdk/target/
 
       - name: Build ECWolf for PS5
         env:
@@ -54,6 +62,7 @@ jobs:
           mkdir -p build && cd build
           cmake .. \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
+            -DCMAKE_PREFIX_PATH="$PS5_PAYLOAD_SDK/target" \
             -DCMAKE_BUILD_TYPE=Release \
             -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
@@ -103,3 +112,4 @@ jobs:
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
+
