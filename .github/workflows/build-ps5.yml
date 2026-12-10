@@ -18,19 +18,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 unzip wget git pkg-config
 
-      - name: Download Complete PacBrew PS5 SDK Bundle
+      - name: Download PS5 SDK Toolchain & PacBrew Libraries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo mkdir -p /opt/pacbrew-bundle
-          sudo chmod -R 777 /opt/pacbrew-bundle
+          sudo mkdir -p /opt/ps5-sdk-tmp /opt/pacbrew-tmp
+          sudo chmod -R 777 /opt/ps5-sdk-tmp /opt/pacbrew-tmp
           
-          # Komplettes vorkompiliertes SDK + SDL2-Bundle herunterladen
+          # 1. SDK-Toolchain (Compiler, CMake-Wrapper, make_fself.py) laden
+          gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
+          unzip -q -d /opt/ps5-sdk-tmp /tmp/*.zip
+          SDK_DIR=$(find /opt/ps5-sdk-tmp -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
+          sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
+          
+          # 2. PacBrew-Bibliotheken (SDL2, SDL2_mixer, SDL2_net) in das SDK kopieren
           gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-dev.tar.gz" -D /tmp
-          tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-bundle
-          
-          # Exakten SDK-Pfad verlinken
-          sudo ln -sfn /opt/pacbrew-bundle/opt/ps5-payload-sdk /opt/ps5-payload-sdk
+          tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-tmp
+          cp -rn /opt/pacbrew-tmp/opt/ps5-payload-sdk/* /opt/ps5-payload-sdk/
 
       - name: Build ECWolf for PS5
         env:
@@ -38,37 +42,27 @@ jobs:
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           
-          CMAKE_WRAPPER=$(find /opt/ps5-payload-sdk -name "*cmake*" -type f -executable | head -n 1)
-          TOOLCHAIN_FILE=$(find /opt/ps5-payload-sdk -name "*.cmake" | grep -E "ps5|prospero|toolchain" | head -n 1)
-          echo "Wrapper: $CMAKE_WRAPPER | Toolchain: $TOOLCHAIN_FILE"
+          # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
+          sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
+          sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
+          
+          CMAKE_WRAPPER=$(find /opt/ps5-payload-sdk -name "ps5-payload-cmake" | head -n 1)
+          echo "Nutze PS5 CMake Wrapper: $CMAKE_WRAPPER"
           
           SDL2_DIR="/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2"
           SDL2_MIXER_DIR="/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2_mixer"
           SDL2_NET_DIR="/opt/ps5-payload-sdk/target/user/homebrew/lib/cmake/SDL2_net"
           
           mkdir -p build && cd build
-          if [ -n "$CMAKE_WRAPPER" ]; then
-            "$CMAKE_WRAPPER" .. \
-              -DSDL2_DIR="$SDL2_DIR" \
-              -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
-              -DSDL2_net_DIR="$SDL2_NET_DIR" \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DFORCE_SDL12=OFF \
-              -DINTERNAL_ZLIB=ON \
-              -DINTERNAL_BZIP2=ON \
-              -DINTERNAL_JPEG=ON
-          else
-            cmake .. \
-              -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
-              -DSDL2_DIR="$SDL2_DIR" \
-              -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
-              -DSDL2_net_DIR="$SDL2_NET_DIR" \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DFORCE_SDL12=OFF \
-              -DINTERNAL_ZLIB=ON \
-              -DINTERNAL_BZIP2=ON \
-              -DINTERNAL_JPEG=ON
-          fi
+          "$CMAKE_WRAPPER" .. \
+            -DSDL2_DIR="$SDL2_DIR" \
+            -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
+            -DSDL2_net_DIR="$SDL2_NET_DIR" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFORCE_SDL12=OFF \
+            -DINTERNAL_ZLIB=ON \
+            -DINTERNAL_BZIP2=ON \
+            -DINTERNAL_JPEG=ON
           make -j$(nproc)
 
       - name: Package PPSA99500 Structure & Sign eboot.bin
@@ -113,3 +107,4 @@ jobs:
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
+
