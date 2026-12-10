@@ -46,8 +46,9 @@ jobs:
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           
-          # INTERFACE_SDL2_SHARED Konflikt in allen SDL2 CMake-Dateien bereinigen
+          # INTERFACE_SDL2_SHARED entfernen & statische .a-Archive statt .so für SDL2_mixer / SDL2_net nutzen
           find /opt/pacbrew-tmp -name "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
+          find /opt/pacbrew-tmp -name "*SDL2*.cmake" -exec sed -i 's/libSDL2_net\.so/libSDL2_net.a/g; s/libSDL2_mixer\.so/libSDL2_mixer.a/g' {} +
           
           # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
@@ -79,7 +80,8 @@ jobs:
             -DINTERNAL_ZLIB=ON \
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
-          make -j1
+          make -j$(nproc)
+
 
       - name: Package PPSA99500 Structure & Sign eboot.bin
         env:
