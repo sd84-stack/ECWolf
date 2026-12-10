@@ -32,13 +32,13 @@ jobs:
           SDK_DIR=$(find /opt/ps5-sdk-raw -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
           echo "Gefundenes SDK unter: $SDK_DIR"
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
+          mkdir -p /opt/ps5-payload-sdk/target
           
-          # Alle PacBrew SDL2-Pakete (inkl. SDL2_net & Dependencies) herunterladen
+          # PacBrew Pakete herunterladen & direkt ins target-Verzeichnis entpacken
           for pkg in SDL2 SDL2_mixer SDL2_net zlib bzip2 libogg libvorbis flac opus opusfile mpg123; do
             gh release download -R ps5-payload-dev/pacbrew-repo -p "${pkg}-[0-9]*.pkg.tar.zst" -D /tmp || true
           done
           
-          # Pakete entpacken und Inhalt nach $SDK_DIR/target kopieren
           for f in /tmp/*.pkg.tar.zst; do
             if [ -e "$f" ]; then
               echo "Entpacke $f ..."
@@ -46,10 +46,17 @@ jobs:
             fi
           done
           
-          PKG_PAYLOAD_DIR=$(find /opt/pacbrew-raw -name "sdl2-config.cmake" | head -n 1 | sed 's|/lib/cmake/SDL2/sdl2-config.cmake||')
-          echo "Kopiere PacBrew Sysroot von $PKG_PAYLOAD_DIR nach /opt/ps5-payload-sdk/target/"
-          mkdir -p /opt/ps5-payload-sdk/target
-          cp -rn "$PKG_PAYLOAD_DIR"/* /opt/ps5-payload-sdk/target/
+          # Exakten Unterordner von SDL2 suchen und sicher kopieren
+          SDL2_CMAKE=$(find /opt/pacbrew-raw -name "sdl2-config.cmake" | head -n 1)
+          echo "Gefundene SDL2 CMake Datei: $SDL2_CMAKE"
+          if [ -n "$SDL2_CMAKE" ]; then
+            PKG_PAYLOAD_DIR=$(echo "$SDL2_CMAKE" | sed 's|/lib/cmake/SDL2/sdl2-config.cmake||')
+            cp -rn "$PKG_PAYLOAD_DIR"/. /opt/ps5-payload-sdk/target/
+          else
+            echo "FEHLER: sdl2-config.cmake nicht gefunden!"
+            find /opt/pacbrew-raw -maxdepth 5
+            exit 1
+          fi
 
       - name: Build ECWolf for PS5
         env:
@@ -112,4 +119,3 @@ jobs:
         with:
           name: ECWolf-PS5-PPSA99500
           path: dist/PPSA99500/
-
