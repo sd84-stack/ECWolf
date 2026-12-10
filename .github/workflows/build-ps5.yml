@@ -89,14 +89,25 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
 
-      - name: Package PPSA99500 Structure & Sign eboot.bin
+         - name: Package PPSA99500 Structure & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
         run: |
           mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
           
+          # Backup als .elf sichern
+          cp build/ecwolf dist/PPSA99500/ecwolf.elf
+          
+          # ELF e_type auf ET_SCE_EXEC (0xFE00) setzen, falls make_fself.py ET_EXEC/ET_DYN ablehnt
+          python3 -c '
+          data = bytearray(open("build/ecwolf", "rb").read())
+          data[16:18] = (0xFE00).to_bytes(2, "little")
+          open("build/ecwolf_ps5.elf", "wb").write(data)
+          '
+          
           FSELF_SCRIPT=$(find /opt/ps5-sdk-tmp /opt/pacbrew-tmp -name "make_fself.py" | head -n 1)
-          python3 "$FSELF_SCRIPT" build/ecwolf dist/PPSA99500/eboot.bin
+          python3 "$FSELF_SCRIPT" --ptype fake build/ecwolf_ps5.elf dist/PPSA99500/eboot.bin
+          
           cp build/ecwolf.pk3 dist/PPSA99500/
           find /opt/pacbrew-tmp /opt/ps5-sdk-tmp -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
           
