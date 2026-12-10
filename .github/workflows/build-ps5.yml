@@ -22,12 +22,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo mkdir -p /opt/ps5-payload-sdk
-          sudo chmod 777 /opt/ps5-payload-sdk
+          sudo mkdir -p /opt/ps5-sdk-raw
+          sudo chmod 777 /opt/ps5-sdk-raw
           
-          # Aktuelles PS5 Payload SDK über GitHub CLI herunterladen
+          # Aktuelles PS5 Payload SDK herunterladen & entpacken
           gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
-          unzip -q -d /opt /tmp/*.zip
+          unzip -q -d /opt/ps5-sdk-raw /tmp/*.zip
+          
+          # Echten SDK-Hauptordner finden und nach /opt/ps5-payload-sdk verlinken
+          SDK_DIR=$(find /opt/ps5-sdk-raw -maxdepth 3 -name "toolchain" -type d | head -n 1 | xargs dirname)
+          echo "Gefundenes SDK unter: $SDK_DIR"
+          sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
           
           # PacBrew Pakete (SDL2, SDL2_mixer, zlib, bzip2) herunterladen
           for pkg in SDL2 SDL2_mixer zlib bzip2; do
@@ -42,8 +47,13 @@ jobs:
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
         run: |
+          export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
+          TOOLCHAIN_FILE=$(find "$PS5_PAYLOAD_SDK" -name "*.cmake" | grep -E "ps5|prospero|toolchain" | head -n 1)
+          echo "Nutze Toolchain: $TOOLCHAIN_FILE"
+          
           mkdir -p build && cd build
-          $PS5_PAYLOAD_SDK/bin/ps5-payload-cmake .. \
+          cmake .. \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DCMAKE_BUILD_TYPE=Release \
             -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
@@ -57,9 +67,10 @@ jobs:
         run: |
           mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
           
-          python3 $PS5_PAYLOAD_SDK/samples/install_app/make_fself.py build/ecwolf dist/PPSA99500/eboot.bin
+          FSELF_SCRIPT=$(find "$PS5_PAYLOAD_SDK" -name "make_fself.py" | head -n 1)
+          python3 "$FSELF_SCRIPT" build/ecwolf dist/PPSA99500/eboot.bin
           cp build/ecwolf.pk3 dist/PPSA99500/
-          cp $PS5_PAYLOAD_SDK/target/lib/*.prx dist/PPSA99500/sce_module/ || true
+          find "$PS5_PAYLOAD_SDK" -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
           
           cat << 'EOF' > dist/PPSA99500/sce_sys/param.json
           {
