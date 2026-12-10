@@ -46,6 +46,9 @@ jobs:
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           
+          # INTERFACE_SDL2_SHARED Konflikt in allen SDL2 CMake-Dateien bereinigen
+          find /opt/pacbrew-tmp -name "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
+          
           # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
