@@ -34,9 +34,9 @@ jobs:
           sudo ln -sfn "$SDK_DIR" /opt/ps5-payload-sdk
           mkdir -p /opt/ps5-payload-sdk/target
           
-          # PacBrew Pakete herunterladen & direkt ins target-Verzeichnis entpacken
+          # Alle PacBrew SDL2- & Audio-Pakete mit korrektem Präfix (ps5-payload-*) laden
           for pkg in SDL2 SDL2_mixer SDL2_net zlib bzip2 libogg libvorbis flac opus opusfile mpg123; do
-            gh release download -R ps5-payload-dev/pacbrew-repo -p "${pkg}-[0-9]*.pkg.tar.zst" -D /tmp || true
+            gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-${pkg}-*.pkg.tar.zst" -D /tmp || true
           done
           
           for f in /tmp/*.pkg.tar.zst; do
@@ -46,15 +46,15 @@ jobs:
             fi
           done
           
-          # Exakten Unterordner von SDL2 suchen und sicher kopieren
+          # Exakten Unterordner von SDL2 suchen und sicher ins SDK-Target kopieren
           SDL2_CMAKE=$(find /opt/pacbrew-raw -name "sdl2-config.cmake" | head -n 1)
           echo "Gefundene SDL2 CMake Datei: $SDL2_CMAKE"
           if [ -n "$SDL2_CMAKE" ]; then
             PKG_PAYLOAD_DIR=$(echo "$SDL2_CMAKE" | sed 's|/lib/cmake/SDL2/sdl2-config.cmake||')
             cp -rn "$PKG_PAYLOAD_DIR"/. /opt/ps5-payload-sdk/target/
           else
-            echo "FEHLER: sdl2-config.cmake nicht gefunden!"
-            find /opt/pacbrew-raw -maxdepth 5
+            echo "FEHLER: sdl2-config.cmake nicht gefunden! Vorhandene Dateien in /tmp:"
+            ls -la /tmp/
             exit 1
           fi
 
