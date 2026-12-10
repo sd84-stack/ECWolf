@@ -46,9 +46,8 @@ jobs:
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           
-          # INTERFACE_SDL2_SHARED entfernen & in allen (auch kleingeschriebenen!) sdl2*.cmake Dateien .so durch .a ersetzen
-          find /opt/pacbrew-tmp -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
-          find /opt/pacbrew-tmp -iname "*sdl2*.cmake" -exec sed -i 's/\.so\b/.a/g' {} +
+          # Alle .cmake und .pc (pkg-config) Dateien im PacBrew-Ordner von .so auf .a umstellen
+          find /opt/pacbrew-tmp \( -iname "*.cmake" -o -iname "*.pc" \) -exec sed -i '/INTERFACE_SDL2_SHARED/d; s/\.so\b/.a/g' {} +
           
           # ECWolf LocateSDL2.cmake für statisches PS5-SDL2 patchen & GTK deaktivieren
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
