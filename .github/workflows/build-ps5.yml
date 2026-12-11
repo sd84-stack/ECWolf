@@ -64,8 +64,7 @@ jobs:
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # 1. Exakten PS5-Pfad direkt in filesys.cpp & i_main.cpp (mit Leerzeichen-Toleranz!) einbauen
-          sed -i 's|/usr/local/share/games/wolf3d|/data/homebrew/PPSA99500|g' src/filesys.cpp
+          # PS5 chdir- & HOME-Patch in src/posix/i_main.cpp einfügen
           sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
           printf '\nextern "C" int chdir(const char*);\nextern "C" int setenv(const char*, const char*, int);\nint main_ecwolf(int, char**);\nint main(int argc, char** argv) {\n    chdir("/data/homebrew/PPSA99500");\n    setenv("HOME", "/data/homebrew/PPSA99500", 1);\n    return main_ecwolf(argc, argv);\n}\n' >> src/posix/i_main.cpp
           
@@ -84,6 +83,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
+            -DSHARE_DIR="/data/homebrew/PPSA99500" \
             -DSDL2_DIR="$SDL2_DIR" \
             -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
             -DSDL2_net_DIR="$SDL2_NET_DIR" \
@@ -93,6 +93,7 @@ jobs:
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
+
 
 
       - name: Package PPSA99500 Structure, Icon & Sign eboot.bin
