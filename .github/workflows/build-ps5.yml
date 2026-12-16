@@ -184,7 +184,6 @@ jobs:
             python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
           fi
           
-          # Fehlende POSIX/BSD/C++ Runtime-Symbole (bad_alloc, popen, fts_*, nl_langinfo, __mb_cur_max) für libc.prx bereitstellen
           cat << 'EOF' > src/main.cpp
           #include <cstdio>
           #include <new>
@@ -195,6 +194,7 @@ jobs:
 
           extern "C" {
               int __mb_cur_max = 1;
+              int ___mb_cur_max = 1;
 
               FILE* popen(const char*, const char*) { return nullptr; }
               int pclose(FILE*) { return -1; }
@@ -220,4 +220,3 @@ jobs:
         with:
           name: ECWolf-PS5-${{ matrix.id }}
           path: /tmp/boilerplate/dist/${{ matrix.id }}/
-
