@@ -39,7 +39,6 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
-          # Exakter Cache-Pfad aus setup-native-dependencies.sh (.deps/native/zlib/zlib-1.3.2.tar.gz)
           mkdir -p .deps/native/zlib
           gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D .deps/native/zlib/
           
@@ -158,20 +157,29 @@ jobs:
           prospero-ranlib /tmp/boilerplate/libs/libecwolf_app.a
 
       - name: Link & Package Native PS5 App via Boilerplate
+        env:
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
         run: |
+          export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           WORKSPACE=$(pwd)
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
           
-          # Alle eigenen Archive in /tmp/boilerplate/libs sammeln
           mkdir -p /tmp/boilerplate/libs
           find "$WORKSPACE/build" -name "*.a" -exec cp {} /tmp/boilerplate/libs/ \;
           cp "$LIB_DIR/libSDL2_net.a" /tmp/boilerplate/libs/
           
-          # Exakten PacBrew-lib-Ordner im Boilerplate über libSDL2.a ermitteln (garantiert gültig für build.sh Zeile 127)
           BOILERPLATE_PB_LIB=$(dirname $(find /tmp/boilerplate/.deps/pacbrew -name "libSDL2.a" | head -n 1))
           cp /tmp/boilerplate/libs/*.a "$BOILERPLATE_PB_LIB/"
           
           cd /tmp/boilerplate
+          
+          # Linker-Suchpfad -L"$sdk_root/target/lib" in tools/build.sh ergänzen, damit ld.lld die -lSce... Stubs findet
+          sed -i 's|--as-needed "$sdk_root"/target/lib/\*.so|-L"$sdk_root/target/lib" --as-needed "$sdk_root"/target/lib/*.so|g' tools/build.sh
+          for lib in SceSystemService SceUserService ScePad SceAudioOut SceVideoOut SceKeyboard SceImeDialog; do
+            if [ ! -f ".deps/native/ps5-payload-sdk/target/lib/lib${lib}.so" ] && [ ! -f ".deps/native/ps5-payload-sdk/target/lib/lib${lib}.a" ]; then
+              prospero-ar rcs ".deps/native/ps5-payload-sdk/target/lib/lib${lib}.a"
+            fi
+          done
           
           if [ -f "$WORKSPACE/${{ matrix.icon_file }}" ]; then
             python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
@@ -179,7 +187,6 @@ jobs:
           
           echo "// main() provided by libecwolf_app.a" > src/main.cpp
           
-          # Nur unsere eigenen Archive als relative Pfade (lib/*.a) übergeben (keine fremden PacBrew-Libs wie libSDL2main.a)
           PB_ARCHIVES=$(cd /tmp/boilerplate/libs && ls *.a | sed 's|^|lib/|' | tr '\n' ' ')
           make app PACBREW_PACKAGES="sdl2 SDL2_mixer" \
                    PACBREW_STATIC_ARCHIVES="$PB_ARCHIVES"
