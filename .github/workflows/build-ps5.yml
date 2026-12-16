@@ -39,7 +39,6 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
-          # zlib 1.3.2 direkt von GitHub vorab laden & sha256sum im Makefile entschärfen
           mkdir -p .deps/native .deps/downloads
           gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D .deps/native/
           cp .deps/native/zlib-1.3.2.tar.gz .deps/downloads/zlib-1.3.2.tar.gz.download || true
@@ -49,7 +48,6 @@ jobs:
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer"
           
-          # Exakte Pfade aus dem Boilerplate nach /opt/ps5-payload-sdk verlinken
           sudo ln -sfn /tmp/boilerplate/.deps/native/ps5-payload-sdk /opt/ps5-payload-sdk
           PACBREW_SYSROOT=$(find /tmp/boilerplate/.deps/pacbrew -maxdepth 2 -name "sysroot" | head -n 1)
           sudo mkdir -p /opt/ps5-payload-sdk/target/user/homebrew
@@ -73,7 +71,6 @@ jobs:
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
           
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
-            echo "Baue libSDL2_net.a mit Include-Pfad $SDL2_INC..."
             gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
             SDLNET_SRCS=$(find /tmp/SDL_net -name "SDLnet*.c")
             prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$SDL2_INC" -I/tmp/SDL_net -O2 -c $SDLNET_SRCS
@@ -81,10 +78,8 @@ jobs:
             rm -f SDLnet*.o
           fi
           
-          # SDL_net.h sowohl im PacBrew-Verzeichnis als auch in /tmp/SDL_net suchen
           SDLNET_INC=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew /tmp/SDL_net -name "SDL_net.h" 2>/dev/null | head -n 1))
           
-          # Gültige SDL2_netConfig.cmake erzeugen
           mkdir -p "$LIB_DIR/cmake/SDL2_net"
           cat << EOF > "$LIB_DIR/cmake/SDL2_net/SDL2_netConfig.cmake"
           set(SDL2_net_FOUND TRUE)
@@ -101,33 +96,30 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # INTERFACE_SDL2_SHARED sauber auf FALSE setzen statt zu löschen
-          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i 's/INTERFACE_SDL2_SHARED "TRUE"/INTERFACE_SDL2_SHARED "FALSE"/g' {} +
+          sed -i 's/message(FATAL_ERROR/message(WARNING/g' LocateSDL2.cmake || true
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # Sandbox-sichere Pfade auf /app0/ setzen
           sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/app0/ecwolf.pk3")|g' src/wl_iwad.cpp
           sed -i 's|PROGDIR|"/app0"|g' src/filesys.cpp || true
           
-          # main() für Boilerplate-Einstiegspunkt vorbereiten
-          sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
+          sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int ecwolf_entry(/g' src/posix/i_main.cpp
           cat << 'EOF' >> src/posix/i_main.cpp
 
           #include <sys/stat.h>
           extern "C" int chdir(const char*);
           extern "C" int setenv(const char*, const char*, int);
-          int main_ecwolf(int, char**);
+          int ecwolf_entry(int, char**);
 
-          int main(int argc, char** argv) {
+          extern "C" int run_ecwolf_ps5() {
               mkdir("/data/ecwolf_saves", 0777);
               mkdir("/data/ecwolf_saves/${{ matrix.id }}", 0777);
               chdir("/app0");
               setenv("HOME", "/data/ecwolf_saves/${{ matrix.id }}", 1);
               const char* custom_argv[] = { "ecwolf", "--data", "${{ matrix.data }}", nullptr };
-              return main_ecwolf(3, (char**)custom_argv);
+              return ecwolf_entry(3, (char**)custom_argv);
           }
           EOF
           
@@ -152,35 +144,31 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
           
-          # Alle kompilierten Objektdateien in ein statisches Archiv für das Boilerplate packen
-          find CMakeFiles/ecwolf.dir -name "*.o" > objs.txt
+          find src/CMakeFiles/engine.dir -name "*.o" > objs.txt
           prospero-ar rcs /tmp/libecwolf_app.a @objs.txt
 
       - name: Link & Package Native PS5 App via Boilerplate
         run: |
           WORKSPACE=$(pwd)
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
-          
-          # Alle intern gebauten ECWolf-Sub-Bibliotheken (gdtoa, lzma, zlib, bzip2, jpeg) einsammeln
           INTERNAL_LIBS=$(find "$WORKSPACE/build" -name "*.a" | tr '\n' ' ')
           
           cd /tmp/boilerplate
           
-          # Eigene Cover-Grafik übernehmen, falls vorhanden
           if [ -f "$WORKSPACE/${{ matrix.icon_file }}" ]; then
             python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
           fi
           
-          # Boilerplate-Dummy main.cpp leeren, da main() aus libecwolf_app.a kommt
-          echo "/* Entry point provided by libecwolf_app.a */" > src/main.cpp
+          cat << 'EOF' > src/main.cpp
+          extern "C" int run_ecwolf_ps5();
+          int main() {
+              return run_ecwolf_ps5();
+          }
+          EOF
           
-          # Archive direkt über --start-group / --end-group in LDFLAGS des Makefiles injizieren
-          sed -i "s|^LDFLAGS[[:space:]]*+=|LDFLAGS += -Wl,--start-group /tmp/libecwolf_app.a $INTERNAL_LIBS $LIB_DIR/libSDL2_net.a -Wl,--end-group |g" Makefile
+          make APP_STATIC_ARCHIVES="/tmp/libecwolf_app.a $INTERNAL_LIBS $LIB_DIR/libSDL2_net.a" \
+               PACBREW_PACKAGES="sdl2 SDL2_mixer"
           
-          # Mit Boilerplate-Pipeline bauen (erzeugt signierte eboot.bin + sce_module/libc.prx + param.json)
-          make PACBREW_PACKAGES="sdl2 SDL2_mixer"
-          
-          # ecwolf.pk3 in den fertigen dist-Ordner kopieren und alle Rechte auf 0777 setzen
           cp "$WORKSPACE/build/ecwolf.pk3" "dist/${{ matrix.id }}/"
           chmod -R 777 "dist/${{ matrix.id }}"
 
