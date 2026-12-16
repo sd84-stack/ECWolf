@@ -70,7 +70,8 @@ jobs:
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
             echo "Baue libSDL2_net.a..."
             gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
-            prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
+            SDLNET_SRCS=$(find /tmp/SDL_net -name "SDLnet*.c")
+            prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -I/tmp/SDL_net/include -O2 -c $SDLNET_SRCS
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
           fi
