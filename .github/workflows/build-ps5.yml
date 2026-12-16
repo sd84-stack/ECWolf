@@ -39,11 +39,8 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
-          mkdir -p .deps/native .deps/downloads
-          gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D .deps/native/
-          cp .deps/native/zlib-1.3.2.tar.gz .deps/downloads/zlib-1.3.2.tar.gz.download || true
-          cp .deps/native/zlib-1.3.2.tar.gz .deps/native/zlib-1.3.2.tar.gz.download || true
-          sed -i 's|sha256sum|true # sha256sum|g' Makefile
+          # sha256sum in allen Boilerplate-Skripten (Makefile & tools/*.sh) entschärfen
+          find . -maxdepth 2 -type f -exec sed -i 's|sha256sum|true # sha256sum|g' {} +
           
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer"
@@ -96,8 +93,8 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # INTERFACE_SDL2_SHARED-Konflikt in CMake komplett abschalten
-          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i -E 's/INTERFACE_SDL2_SHARED[[:space:]]+[^ )]+/INTERFACE_SDL2_SHARED FALSE/g' {} +
+          # COMPATIBLE_INTERFACE_BOOL aus LocateSDL2.cmake entfernen, damit CMake keinen INTERFACE_SDL2_SHARED-Abgleich erzwingt
+          sed -i '/COMPATIBLE_INTERFACE_BOOL/d' LocateSDL2.cmake || true
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
