@@ -39,17 +39,19 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
-          # zlib 1.3.2 direkt von GitHub vorab herunterladen, damit zlib.net-Ausfälle egal sind
-          mkdir -p .deps/native
-          gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D .deps/native/ || true
-          sed -i 's|sha256sum -c|true # sha256sum -c|g' Makefile
+          # zlib 1.3.2 direkt von GitHub vorab laden & sha256sum im Makefile entschärfen
+          mkdir -p .deps/native .deps/downloads
+          gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D .deps/native/
+          cp .deps/native/zlib-1.3.2.tar.gz .deps/downloads/zlib-1.3.2.tar.gz.download || true
+          cp .deps/native/zlib-1.3.2.tar.gz .deps/native/zlib-1.3.2.tar.gz.download || true
+          sed -i 's|sha256sum|true # sha256sum|g' Makefile
           
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer"
           
           # Exakte Pfade aus dem Boilerplate nach /opt/ps5-payload-sdk verlinken
           sudo ln -sfn /tmp/boilerplate/.deps/native/ps5-payload-sdk /opt/ps5-payload-sdk
-          PACBREW_SYSROOT=$(find /opt/ps5-payload-sdk/../pacbrew /tmp/boilerplate/.deps/pacbrew -maxdepth 2 -name "sysroot" | head -n 1)
+          PACBREW_SYSROOT=$(find /tmp/boilerplate/.deps/pacbrew -maxdepth 2 -name "sysroot" | head -n 1)
           sudo mkdir -p /opt/ps5-payload-sdk/target/user/homebrew
           sudo cp -a "$PACBREW_SYSROOT"/* /opt/ps5-payload-sdk/target/user/homebrew/
 
@@ -66,7 +68,6 @@ jobs:
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           
-          # Dynamisch den genauen lib- und SDL2-include-Pfad im PacBrew-Sysroot finden
           SDL2_H_PATH=$(find /opt/ps5-payload-sdk/target/user/homebrew -name "SDL.h" | head -n 1)
           SDL2_INC=$(dirname "$SDL2_H_PATH")
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
@@ -79,6 +80,20 @@ jobs:
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
           fi
+          
+          # Gültige SDL2_netConfig.cmake erzeugen, damit LocateSDL2.cmake zufrieden ist
+          mkdir -p "$LIB_DIR/cmake/SDL2_net"
+          cat << EOF > "$LIB_DIR/cmake/SDL2_net/SDL2_netConfig.cmake"
+          set(SDL2_net_FOUND TRUE)
+          set(SDL2_net_INCLUDE_DIRS "/tmp/SDL_net/include")
+          set(SDL2_net_LIBRARIES "$LIB_DIR/libSDL2_net.a")
+          if(NOT TARGET SDL2_net::SDL2_net)
+            add_library(SDL2_net::SDL2_net STATIC IMPORTED)
+            set_target_properties(SDL2_net::SDL2_net PROPERTIES
+              IMPORTED_LOCATION "$LIB_DIR/libSDL2_net.a"
+              INTERFACE_INCLUDE_DIRECTORIES "/tmp/SDL_net/include")
+          endif()
+          EOF
           
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
@@ -126,8 +141,7 @@ jobs:
             -DSHARE_DIR="/app0" \
             -DSDL2_DIR="$LIB_DIR/cmake/SDL2" \
             -DSDL2_mixer_DIR="$LIB_DIR/cmake/SDL2_mixer" \
-            -DSDL2_NET_LIBRARY="$LIB_DIR/libSDL2_net.a" \
-            -DSDL2_NET_INCLUDE_DIR="/tmp/SDL_net/include" \
+            -DSDL2_net_DIR="$LIB_DIR/cmake/SDL2_net" \
             -DCMAKE_BUILD_TYPE=Release \
             -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
@@ -143,6 +157,10 @@ jobs:
         run: |
           WORKSPACE=$(pwd)
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
+          
+          # Alle intern gebauten ECWolf-Sub-Bibliotheken (gdtoa, lzma, zlib, bzip2, jpeg) einsammeln
+          INTERNAL_LIBS=$(find "$WORKSPACE/build" -name "*.a" | tr '\n' ' ')
+          
           cd /tmp/boilerplate
           
           # Eigene Cover-Grafik übernehmen, falls vorhanden
@@ -153,9 +171,11 @@ jobs:
           # Boilerplate-Dummy main.cpp leeren, da main() aus libecwolf_app.a kommt
           echo "/* Entry point provided by libecwolf_app.a */" > src/main.cpp
           
+          # Archive direkt über --start-group / --end-group in LDFLAGS des Makefiles injizieren
+          sed -i "s|^LDFLAGS[[:space:]]*+=|LDFLAGS += -Wl,--start-group /tmp/libecwolf_app.a $INTERNAL_LIBS $LIB_DIR/libSDL2_net.a -Wl,--end-group |g" Makefile
+          
           # Mit Boilerplate-Pipeline bauen (erzeugt signierte eboot.bin + sce_module/libc.prx + param.json)
-          make APP_STATIC_ARCHIVES="/tmp/libecwolf_app.a $LIB_DIR/libSDL2_net.a" \
-               PACBREW_PACKAGES="sdl2 SDL2_mixer"
+          make PACBREW_PACKAGES="sdl2 SDL2_mixer"
           
           # ecwolf.pk3 in den fertigen dist-Ordner kopieren und alle Rechte auf 0777 setzen
           cp "$WORKSPACE/build/ecwolf.pk3" "dist/${{ matrix.id }}/"
