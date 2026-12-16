@@ -36,17 +36,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # zlib 1.3.2 ohne URL über gh CLI lokal vorab laden
+          gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D /tmp
+          
+          # curl-Wrapper: liefert bei zlib-1.3.2.tar.gz sofort die lokal geladene Datei aus
           cat << 'EOF' | sudo tee /usr/local/bin/curl > /dev/null
           #!/bin/bash
-          args=()
-          for arg in "$@"; do
-            if [[ "$arg" == *"zlib.net"*zlib-1.3.2.tar.gz* ]]; then
-              args+=("https://github.com")
-            else
-              args+=("$arg")
+          if [[ "$*" == *"zlib-1.3.2.tar.gz"* ]]; then
+            out=""
+            prev=""
+            for arg in "$@"; do
+              if [[ "$prev" == "-o" || "$prev" == "--output" ]]; then out="$arg"; fi
+              prev="$arg"
+            done
+            if [[ -n "$out" ]]; then
+              cp /tmp/zlib-1.3.2.tar.gz "$out"
+              exit 0
             fi
-          done
-          exec /usr/bin/curl "${args[@]}"
+          fi
+          exec /usr/bin/curl "$@"
           EOF
           sudo chmod +x /usr/local/bin/curl
 
@@ -104,7 +112,7 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # LocateSDL2.cmake direkt durch saubere PS5-Target-Zuweisung ersetzen (umgeht INTERFACE_SDL2_SHARED komplett)
+          # LocateSDL2.cmake direkt durch saubere PS5-Target-Zuweisung ersetzen
           cat << EOF > LocateSDL2.cmake
           find_package(SDL2 REQUIRED CONFIG)
           find_package(SDL2_mixer REQUIRED CONFIG)
