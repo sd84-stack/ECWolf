@@ -43,7 +43,6 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
-          # zlib.net-URL in den Boilerplate-Skripten durch lokale file://-URL auf /tmp/zlib-1.3.2.tar.gz ersetzen
           grep -rnw . -e "zlib.net" | cut -d: -f1 | sort -u | xargs -r sed -i -E 's|https?://[^"'\'' ]*zlib-1.3.2.tar.gz|file:///tmp/zlib-1.3.2.tar.gz|g'
           
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
@@ -155,8 +154,10 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || true
           
-          find src/CMakeFiles/engine.dir -name "*.o" -print0 | xargs -0 prospero-ar rcs /tmp/libecwolf_app.a
-          prospero-ar t /tmp/libecwolf_app.a | head -n 5
+          OBJ_FILES=$(find . -path "*CMakeFiles/*.dir/*.o" ! -path "*CompilerId*" ! -path "*/deps/*")
+          echo "Gefundene Objektdateien: $(echo "$OBJ_FILES" | wc -l)"
+          prospero-ar rcs /tmp/libecwolf_app.a $OBJ_FILES
+          prospero-ranlib /tmp/libecwolf_app.a
 
       - name: Link & Package Native PS5 App via Boilerplate
         run: |
