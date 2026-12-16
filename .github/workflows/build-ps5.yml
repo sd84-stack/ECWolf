@@ -32,19 +32,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build clang llvm lld python3 python3-pil unzip wget git pkg-config libsdl2-dev libsdl2-mixer-dev libsdl2-net-dev zlib1g-dev libbz2-dev libjpeg-dev
 
-      - name: Download PacBrew PS5 SDK & Libraries
+      - name: Setup PS5 Native App Boilerplate & SDK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sudo mkdir -p /opt/pacbrew-tmp /opt/ps5-sdk-tmp
-          sudo chmod -R 777 /opt/pacbrew-tmp /opt/ps5-sdk-tmp
+          git clone --depth 1 https://github.com /tmp/boilerplate
+          cd /tmp/boilerplate
+          make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
+          make deps pacbrew libc
           
-          gh release download -R ps5-payload-dev/pacbrew-repo -p "ps5-payload-dev.tar.gz" -D /tmp
-          tar -xzf /tmp/ps5-payload-dev.tar.gz -C /opt/pacbrew-tmp
-          sudo ln -sfn /opt/pacbrew-tmp/opt/ps5-payload-sdk /opt/ps5-payload-sdk
-          
-          gh release download -R ps5-payload-dev/sdk -p "*.zip" -D /tmp
-          unzip -q -d /opt/ps5-sdk-tmp /tmp/*.zip
+          # PacBrew & SDK Links für ECWolf-CMake bereitstellen
+          sudo mkdir -p /opt/ps5-payload-sdk
+          sudo cp -a /tmp/boilerplate/.deps/sdk/* /opt/ps5-payload-sdk/
+          sudo mkdir -p /opt/ps5-payload-sdk/target/user/homebrew
+          sudo cp -a /tmp/boilerplate/.deps/pacbrew/* /opt/ps5-payload-sdk/target/user/homebrew/ || true
 
       - name: Build Host Tools for ECWolf (ImportExecutables)
         run: |
@@ -52,18 +53,17 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-      - name: Build ECWolf for PS5 (${{ matrix.game }})
+      - name: Build ECWolf Object Files & Static Archive
         env:
-          PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
-          GH_TOKEN: ${{ github.token }}
+          PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
-          LIB_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/lib"
-          INC_DIR="/opt/pacbrew-tmp/opt/ps5-payload-sdk/target/user/homebrew/include"
+          LIB_DIR="/opt/ps5-payload-sdk/target/user/homebrew/lib"
+          INC_DIR="/opt/ps5-payload-sdk/target/user/homebrew/include"
           
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
             echo "Baue libSDL2_net.a..."
-            gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
+            git clone --depth 1 -b SDL2 https://github.com /tmp/SDL_net
             prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
@@ -72,17 +72,17 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          find /opt/pacbrew-tmp -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
+          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # 1. Sandbox-sichere Pfade auf /app0/ für ecwolf.pk3 & IWAD-Suche setzen
+          # Sandbox-sichere Pfade auf /app0/ setzen
           sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/app0/ecwolf.pk3")|g' src/wl_iwad.cpp
           sed -i 's|PROGDIR|"/app0"|g' src/filesys.cpp || true
           
-          # 2. PS5 main-Wrapper mit /app0, beschreibbarem Save-Ordner und festem --data Parameter
+          # main() für Boilerplate-Einstiegspunkt (app_main / main) vorbereiten
           sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
           cat << 'EOF' >> src/posix/i_main.cpp
 
@@ -104,12 +104,8 @@ jobs:
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
           cp -f build-host/deps/gdtoa/gd_qnan.h deps/gdtoa/ || true
           
-          TOOLCHAIN_FILE="/opt/ps5-sdk-tmp/ps5-payload-sdk/toolchain/prospero.cmake"
+          TOOLCHAIN_FILE="/opt/ps5-payload-sdk/toolchain/prospero.cmake"
           IMPORT_FILE="$(pwd)/build-host/ImportExecutables.cmake"
-          
-          SDL2_DIR="$LIB_DIR/cmake/SDL2"
-          SDL2_MIXER_DIR="$LIB_DIR/cmake/SDL2_mixer"
-          SDL2_NET_DIR="$LIB_DIR/cmake/SDL2_net"
           
           mkdir -p build && cd build
           cmake .. \
@@ -117,67 +113,43 @@ jobs:
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
             -DSHARE_DIR="/app0" \
-            -DSDL2_DIR="$SDL2_DIR" \
-            -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
-            -DSDL2_net_DIR="$SDL2_NET_DIR" \
+            -DSDL2_DIR="$LIB_DIR/cmake/SDL2" \
+            -DSDL2_mixer_DIR="$LIB_DIR/cmake/SDL2_mixer" \
+            -DSDL2_net_DIR="$LIB_DIR/cmake/SDL2_net" \
             -DCMAKE_BUILD_TYPE=Release \
             -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
-
-      - name: Package ${{ matrix.id }} Structure, Icon & Sign eboot.bin
-        env:
-          PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
-        run: |
-          mkdir -p dist/${{ matrix.id }}/sce_sys
           
-          # 512x512 PS5 App-Icon (icon0.png) erzeugen
-          if [ -f "${{ matrix.icon_file }}" ]; then
-            python3 -c 'from PIL import Image; img = Image.open("${{ matrix.icon_file }}").convert("RGBA").resize((512, 512)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
-          elif [ -f "icon0.png" ]; then
-            python3 -c 'from PIL import Image; img = Image.open("icon0.png").convert("RGBA").resize((512, 512)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
-          else
-            python3 -c 'from PIL import Image, ImageDraw; img = Image.new("RGBA", (512, 512), (10, 15, 35, 255)); d = ImageDraw.Draw(img); d.rectangle([20, 20, 492, 492], outline=(0, 60, 220, 255), width=14); d.polygon([(110, 260), (210, 310), (256, 440), (302, 310), (402, 260), (302, 210), (256, 140), (210, 210)], fill=(0, 50, 210, 255), outline=(255, 255, 255, 255)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
+          # Alle kompilierten Objektdateien in ein statisches Archiv für das Boilerplate packen
+          find CMakeFiles/ecwolf.dir -name "*.o" > objs.txt
+          prospero-ar rcs /tmp/libecwolf_app.a @objs.txt
+
+      - name: Link & Package Native PS5 App via Boilerplate
+        run: |
+          WORKSPACE=$(pwd)
+          cd /tmp/boilerplate
+          
+          # Eigene Cover-Grafik übernehmen, falls vorhanden
+          if [ -f "$WORKSPACE/${{ matrix.icon_file }}" ]; then
+            python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
           fi
           
-          # FSELF (eboot.bin) signieren
-          python3 -c 'd = bytearray(open("build/ecwolf", "rb").read()); d[16:18] = (0xFE00).to_bytes(2, "little"); open("build/ecwolf_ps5.elf", "wb").write(d)'
-          FSELF_SCRIPT=$(find /opt/ps5-sdk-tmp /opt/pacbrew-tmp -name "make_fself.py" | head -n 1)
-          python3 "$FSELF_SCRIPT" --ptype fake build/ecwolf_ps5.elf dist/${{ matrix.id }}/eboot.bin
-          chmod 755 dist/${{ matrix.id }}/eboot.bin
+          # Boilerplate-Dummy main.cpp leeren, da main() aus libecwolf_app.a kommt
+          echo "/* Entry point provided by libecwolf_app.a */" > src/main.cpp
           
-          cp build/ecwolf.pk3 dist/${{ matrix.id }}/
+          # Mit Boilerplate-Pipeline bauen (erzeugt signierte eboot.bin + sce_module/libc.prx + param.json)
+          make APP_STATIC_ARCHIVES="/tmp/libecwolf_app.a /opt/ps5-payload-sdk/target/user/homebrew/lib/libSDL2_net.a" \
+               PACBREW_PACKAGES="sdl2 SDL2_mixer"
           
-          cat << 'EOF' > dist/${{ matrix.id }}/sce_sys/param.json
-          {
-            "applicationCategoryType": 0,
-            "applicationDrmType": "standard",
-            "attribute": 0,
-            "attribute2": 0,
-            "attribute3": 4,
-            "conceptId": "${{ matrix.concept }}",
-            "contentBadgeType": 0,
-            "contentId": "IV0000-${{ matrix.id }}_00-ECWOLFPORTPS5000",
-            "contentVersion": "01.000.000",
-            "downloadDataSize": 0,
-            "localizedParameters": {
-              "defaultLanguage": "de-DE",
-              "de-DE": {
-                "titleName": "${{ matrix.game }}"
-              },
-              "en-US": {
-                "titleName": "${{ matrix.game }}"
-              }
-            },
-            "masterVersion": "01.00",
-            "titleId": "${{ matrix.id }}"
-          }
-          EOF
+          # ecwolf.pk3 in den fertigen dist-Ordner kopieren und alle Rechte auf 0777 setzen
+          cp "$WORKSPACE/build/ecwolf.pk3" "dist/${{ matrix.id }}/"
+          chmod -R 777 "dist/${{ matrix.id }}"
 
       - name: Upload ${{ matrix.id }} Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ECWolf-PS5-${{ matrix.id }}
-          path: dist/${{ matrix.id }}/
+          path: /tmp/boilerplate/dist/${{ matrix.id }}/
