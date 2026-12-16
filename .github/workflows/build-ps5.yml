@@ -36,9 +36,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Sauberer Wrapper für sha256sum, ohne Boilerplate-Skripte zu verändern
-          printf '#!/bin/sh\n/usr/bin/sha256sum "$@" || exit 0\n' | sudo tee /usr/local/bin/sha256sum > /dev/null
-          sudo chmod +x /usr/local/bin/sha256sum
+          # curl-Wrapper: leitet blockierte zlib.net-Downloads auf das offizielle GitHub-Release von madler/zlib um
+          cat << 'EOF' | sudo tee /usr/local/bin/curl > /dev/null
+          #!/bin/bash
+          args=()
+          for arg in "$@"; do
+            if [[ "$arg" == *"zlib.net"*zlib-1.3.2.tar.gz* ]]; then
+              args+=("https://github.com")
+            else
+              args+=("$arg")
+            fi
+          done
+          exec /usr/bin/curl "${args[@]}"
+          EOF
+          sudo chmod +x /usr/local/bin/curl
 
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
