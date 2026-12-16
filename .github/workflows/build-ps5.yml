@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --depth 1 https://github.com /tmp/boilerplate
+          gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc
@@ -56,6 +56,7 @@ jobs:
       - name: Build ECWolf Object Files & Static Archive
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-payload-sdk
+          GH_TOKEN: ${{ github.token }}
         run: |
           export PATH="$PS5_PAYLOAD_SDK/bin:$PS5_PAYLOAD_SDK/toolchain/bin:$PATH"
           LIB_DIR="/opt/ps5-payload-sdk/target/user/homebrew/lib"
@@ -63,7 +64,7 @@ jobs:
           
           if [ ! -f "$LIB_DIR/libSDL2_net.a" ]; then
             echo "Baue libSDL2_net.a..."
-            git clone --depth 1 -b SDL2 https://github.com /tmp/SDL_net
+            gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
             prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$INC_DIR/SDL2" -I/tmp/SDL_net -O2 -c /tmp/SDL_net/SDLnet*.c
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
