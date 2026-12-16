@@ -76,29 +76,33 @@ jobs:
             echo "Baue libSDL2_net.a mit Include-Pfad $SDL2_INC..."
             gh repo clone libsdl-org/SDL_net /tmp/SDL_net -- --depth 1 -b SDL2
             SDLNET_SRCS=$(find /tmp/SDL_net -name "SDLnet*.c")
-            prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$SDL2_INC" -I/tmp/SDL_net -I/tmp/SDL_net/include -O2 -c $SDLNET_SRCS
+            prospero-clang --sysroot="$PS5_PAYLOAD_SDK/target" -I"$SDL2_INC" -I/tmp/SDL_net -O2 -c $SDLNET_SRCS
             prospero-ar rcs "$LIB_DIR/libSDL2_net.a" SDLnet*.o
             rm -f SDLnet*.o
           fi
           
-          # Gültige SDL2_netConfig.cmake erzeugen, damit LocateSDL2.cmake zufrieden ist
+          # Exakten Ordner von SDL_net.h ermitteln (/tmp/SDL_net)
+          SDLNET_INC=$(dirname $(find /tmp/SDL_net -name "SDL_net.h" | head -n 1))
+          
+          # Gültige SDL2_netConfig.cmake erzeugen
           mkdir -p "$LIB_DIR/cmake/SDL2_net"
           cat << EOF > "$LIB_DIR/cmake/SDL2_net/SDL2_netConfig.cmake"
           set(SDL2_net_FOUND TRUE)
-          set(SDL2_net_INCLUDE_DIRS "/tmp/SDL_net/include")
+          set(SDL2_net_INCLUDE_DIRS "$SDLNET_INC")
           set(SDL2_net_LIBRARIES "$LIB_DIR/libSDL2_net.a")
           if(NOT TARGET SDL2_net::SDL2_net)
             add_library(SDL2_net::SDL2_net STATIC IMPORTED)
             set_target_properties(SDL2_net::SDL2_net PROPERTIES
               IMPORTED_LOCATION "$LIB_DIR/libSDL2_net.a"
-              INTERFACE_INCLUDE_DIRECTORIES "/tmp/SDL_net/include")
+              INTERFACE_INCLUDE_DIRECTORIES "$SDLNET_INC")
           endif()
           EOF
           
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i '/INTERFACE_SDL2_SHARED/d' {} +
+          # INTERFACE_SDL2_SHARED sauber auf FALSE setzen statt zu löschen
+          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i 's/INTERFACE_SDL2_SHARED "TRUE"/INTERFACE_SDL2_SHARED "FALSE"/g' {} +
           sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
@@ -138,7 +142,6 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
-            -DSHARE_DIR="/app0" \
             -DSDL2_DIR="$LIB_DIR/cmake/SDL2" \
             -DSDL2_mixer_DIR="$LIB_DIR/cmake/SDL2_mixer" \
             -DSDL2_net_DIR="$LIB_DIR/cmake/SDL2_net" \
