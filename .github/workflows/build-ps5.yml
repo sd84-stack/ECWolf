@@ -194,7 +194,7 @@ jobs:
 
           extern "C" {
               int __mb_cur_max = 1;
-              int ___mb_cur_max = 1;
+              int ___mb_cur_max(void) { return 1; }
 
               FILE* popen(const char*, const char*) { return nullptr; }
               int pclose(FILE*) { return -1; }
