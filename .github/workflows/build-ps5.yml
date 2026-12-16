@@ -39,13 +39,19 @@ jobs:
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
-          make deps pacbrew libc
           
-          # PacBrew & SDK Links für ECWolf-CMake bereitstellen
-          sudo mkdir -p /opt/ps5-payload-sdk
-          sudo cp -a /tmp/boilerplate/.deps/sdk/* /opt/ps5-payload-sdk/
+          # Retry-Loop für Downloads (fängt kurze Netzwerk-Glitches wie bei zlib ab)
+          for i in 1 2 3; do
+            make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer" && break
+            rm -rf .deps/native/zlib*
+            sleep 5
+          done
+          
+          # Exakte Pfade aus dem Boilerplate nach /opt/ps5-payload-sdk verlinken
+          sudo ln -sfn /tmp/boilerplate/.deps/native/ps5-payload-sdk /opt/ps5-payload-sdk
+          PACBREW_SYSROOT=$(find /tmp/boilerplate/.deps/pacbrew -maxdepth 2 -name "sysroot" | head -n 1)
           sudo mkdir -p /opt/ps5-payload-sdk/target/user/homebrew
-          sudo cp -a /tmp/boilerplate/.deps/pacbrew/* /opt/ps5-payload-sdk/target/user/homebrew/ || true
+          sudo cp -a "$PACBREW_SYSROOT"/* /opt/ps5-payload-sdk/target/user/homebrew/
 
       - name: Build Host Tools for ECWolf (ImportExecutables)
         run: |
