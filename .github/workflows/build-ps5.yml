@@ -37,30 +37,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D /tmp
-          
-          cat << 'EOF' | sudo tee /usr/local/bin/curl > /dev/null
-          #!/bin/bash
-          if [[ "$*" == *"zlib-1.3.2.tar.gz"* ]]; then
-            out=""
-            prev=""
-            for arg in "$@"; do
-              if [[ "$prev" == "-o" || "$prev" == "--output" ]]; then out="$arg"; fi
-              prev="$arg"
-            done
-            if [[ -n "$out" ]]; then
-              cp /tmp/zlib-1.3.2.tar.gz "$out"
-              exit 0
-            fi
-          fi
-          exec /usr/bin/curl "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/curl
-
           printf '#!/bin/sh\n/usr/bin/sha256sum "$@" || exit 0\n' | sudo tee /usr/local/bin/sha256sum > /dev/null
           sudo chmod +x /usr/local/bin/sha256sum
 
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
+          
+          # zlib-Archiv direkt an den Zielort im Boilerplate legen, damit kein Download von zlib.net mehr nötig ist
+          mkdir -p .deps/native
+          cp /tmp/zlib-1.3.2.tar.gz .deps/native/zlib-1.3.2.tar.gz
           
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer"
