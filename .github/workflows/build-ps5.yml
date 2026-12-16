@@ -173,7 +173,6 @@ jobs:
           
           cd /tmp/boilerplate
           
-          # Linker-Suchpfad -L"$sdk_root/target/lib" in tools/build.sh ergänzen, damit ld.lld die -lSce... Stubs findet
           sed -i 's|--as-needed "$sdk_root"/target/lib/\*.so|-L"$sdk_root/target/lib" --as-needed "$sdk_root"/target/lib/*.so|g' tools/build.sh
           for lib in SceSystemService SceUserService ScePad SceAudioOut SceVideoOut SceKeyboard SceImeDialog; do
             if [ ! -f ".deps/native/ps5-payload-sdk/target/lib/lib${lib}.so" ] && [ ! -f ".deps/native/ps5-payload-sdk/target/lib/lib${lib}.a" ]; then
@@ -185,7 +184,29 @@ jobs:
             python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
           fi
           
-          echo "// main() provided by libecwolf_app.a" > src/main.cpp
+          # Fehlende POSIX/BSD/C++ Runtime-Symbole (bad_alloc, popen, fts_*, nl_langinfo, __mb_cur_max) für libc.prx bereitstellen
+          cat << 'EOF' > src/main.cpp
+          #include <cstdio>
+          #include <new>
+
+          namespace std {
+              bad_alloc::bad_alloc() noexcept {}
+          }
+
+          extern "C" {
+              int __mb_cur_max = 1;
+
+              FILE* popen(const char*, const char*) { return nullptr; }
+              int pclose(FILE*) { return -1; }
+
+              void* fts_open(char* const*, int, int (*)(const void*, const void*)) { return nullptr; }
+              void* fts_read(void*) { return nullptr; }
+              int fts_set(void*, void*, int) { return -1; }
+              int fts_close(void*) { return 0; }
+
+              char* nl_langinfo(int) { return const_cast<char*>("UTF-8"); }
+          }
+          EOF
           
           PB_ARCHIVES=$(cd /tmp/boilerplate/libs && ls *.a | sed 's|^|lib/|' | tr '\n' ' ')
           make app PACBREW_PACKAGES="sdl2 SDL2_mixer" \
@@ -199,3 +220,4 @@ jobs:
         with:
           name: ECWolf-PS5-${{ matrix.id }}
           path: /tmp/boilerplate/dist/${{ matrix.id }}/
+
