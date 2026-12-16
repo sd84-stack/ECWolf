@@ -82,7 +82,7 @@ jobs:
           sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/app0/ecwolf.pk3")|g' src/wl_iwad.cpp
           sed -i 's|PROGDIR|"/app0"|g' src/filesys.cpp || true
           
-          # main() für Boilerplate-Einstiegspunkt (app_main / main) vorbereiten
+          # main() für Boilerplate-Einstiegspunkt vorbereiten
           sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
           cat << 'EOF' >> src/posix/i_main.cpp
 
