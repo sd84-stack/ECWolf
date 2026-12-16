@@ -144,7 +144,8 @@ jobs:
           
           cd /tmp/boilerplate
           
-          printf '{\n  global:\n    _start;\n    module_start;\n    module_stop;\n    sce_libc_heap_size;\n    sce_libc_heap_delayed_alloc;\n    sce_libc_heap_extended_alloc;\n    sce_process_param;\n  local:\n    *;\n};\n' > tooling/native/app-symbols.map
+          # Originale app-symbols.map beibehalten und nur local: *; vor dem schließenden }; einfügen
+          sed -i 's|};|  local:\n    *;\n};|g' tooling/native/app-symbols.map
           
           sed -i 's|--as-needed "$sdk_root"/target/lib/\*.so|-L"$sdk_root/target/lib" --as-needed "$sdk_root"/target/lib/*.so|g' tools/build.sh
           for lib in SceSystemService SceUserService ScePad SceAudioOut SceVideoOut SceKeyboard SceImeDialog; do
