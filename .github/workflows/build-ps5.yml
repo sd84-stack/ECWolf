@@ -155,8 +155,9 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || true
           
-          find src/CMakeFiles/engine.dir -name "*.o" > objs.txt
-          prospero-ar rcs /tmp/libecwolf_app.a @objs.txt
+          # Exakter Pfad aus dem Build-Log (CMakeFiles/engine.dir) ohne @objs.txt
+          find CMakeFiles/engine.dir -name "*.o" -print0 | xargs -0 prospero-ar rcs /tmp/libecwolf_app.a
+          ls -lh /tmp/libecwolf_app.a
 
       - name: Link & Package Native PS5 App via Boilerplate
         run: |
