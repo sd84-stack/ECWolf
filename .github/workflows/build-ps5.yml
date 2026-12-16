@@ -162,15 +162,14 @@ jobs:
           WORKSPACE=$(pwd)
           LIB_DIR=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew -name "libSDL2.a" | head -n 1))
           
-          # Alle Archive in den relativen Unterordner libs/ von /tmp/boilerplate kopieren
+          # Alle eigenen Archive in /tmp/boilerplate/libs sammeln
           mkdir -p /tmp/boilerplate/libs
           find "$WORKSPACE/build" -name "*.a" -exec cp {} /tmp/boilerplate/libs/ \;
           cp "$LIB_DIR/libSDL2_net.a" /tmp/boilerplate/libs/
           
-          # Zusätzlich in das PacBrew-Sysroot des Boilerplates kopieren, damit PACBREW_STATIC_ARCHIVES --start-group nutzt
-          PACBREW_HB=$(find /tmp/boilerplate/.deps/pacbrew -maxdepth 3 -name "homebrew" | head -n 1)
-          mkdir -p "$PACBREW_HB/lib"
-          cp /tmp/boilerplate/libs/*.a "$PACBREW_HB/lib/"
+          # Exakten PacBrew-lib-Ordner im Boilerplate über libSDL2.a ermitteln (garantiert gültig für build.sh Zeile 127)
+          BOILERPLATE_PB_LIB=$(dirname $(find /tmp/boilerplate/.deps/pacbrew -name "libSDL2.a" | head -n 1))
+          cp /tmp/boilerplate/libs/*.a "$BOILERPLATE_PB_LIB/"
           
           cd /tmp/boilerplate
           
@@ -180,8 +179,8 @@ jobs:
           
           echo "// main() provided by libecwolf_app.a" > src/main.cpp
           
-          # PACBREW_STATIC_ARCHIVES setzt alles automatisch in --start-group / --end-group (build.sh Zeile 179)
-          PB_ARCHIVES=$(cd "$PACBREW_HB" && ls lib/*.a | tr '\n' ' ')
+          # Nur unsere eigenen Archive als relative Pfade (lib/*.a) übergeben (keine fremden PacBrew-Libs wie libSDL2main.a)
+          PB_ARCHIVES=$(cd /tmp/boilerplate/libs && ls *.a | sed 's|^|lib/|' | tr '\n' ' ')
           make app PACBREW_PACKAGES="sdl2 SDL2_mixer" \
                    PACBREW_STATIC_ARCHIVES="$PB_ARCHIVES"
           
