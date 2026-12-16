@@ -36,7 +36,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # curl-Wrapper: leitet blockierte zlib.net-Downloads auf das offizielle GitHub-Release von madler/zlib um
           cat << 'EOF' | sudo tee /usr/local/bin/curl > /dev/null
           #!/bin/bash
           args=()
@@ -105,8 +104,24 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          sed -i '/COMPATIBLE_INTERFACE_BOOL/d' LocateSDL2.cmake || true
-          sed -i 's/SDL2::SDL2/SDL2::SDL2-static/g' LocateSDL2.cmake || true
+          # LocateSDL2.cmake direkt durch saubere PS5-Target-Zuweisung ersetzen (umgeht INTERFACE_SDL2_SHARED komplett)
+          cat << EOF > LocateSDL2.cmake
+          find_package(SDL2 REQUIRED CONFIG)
+          find_package(SDL2_mixer REQUIRED CONFIG)
+          find_package(SDL2_net REQUIRED CONFIG)
+          if(TARGET SDL2::SDL2-static)
+            set(SDL2_TARGET SDL2::SDL2-static)
+          else()
+            set(SDL2_TARGET SDL2::SDL2)
+          endif()
+          if(TARGET SDL2_mixer::SDL2_mixer-static)
+            set(SDL2_MIXER_TARGET SDL2_mixer::SDL2_mixer-static)
+          else()
+            set(SDL2_MIXER_TARGET SDL2_mixer::SDL2_mixer)
+          endif()
+          set(SDL2_LIBRARIES \${SDL2_TARGET} \${SDL2_MIXER_TARGET} SDL2_net::SDL2_net)
+          set(SDL2_INCLUDE_DIRS "$SDL2_INC" "$SDLNET_INC")
+          EOF
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
