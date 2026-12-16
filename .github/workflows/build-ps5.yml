@@ -94,45 +94,19 @@ jobs:
           
           SDLNET_INC=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew /tmp/SDL_net -name "SDL_net.h" 2>/dev/null | head -n 1))
           
-          mkdir -p "$LIB_DIR/cmake/SDL2_net"
-          cat << EOF > "$LIB_DIR/cmake/SDL2_net/SDL2_netConfig.cmake"
-          set(SDL2_net_FOUND TRUE)
-          set(SDL2_net_INCLUDE_DIRS "$SDLNET_INC")
-          set(SDL2_net_LIBRARIES "$LIB_DIR/libSDL2_net.a")
-          if(NOT TARGET SDL2_net::SDL2_net)
-            add_library(SDL2_net::SDL2_net STATIC IMPORTED)
-            set_target_properties(SDL2_net::SDL2_net PROPERTIES
-              IMPORTED_LOCATION "$LIB_DIR/libSDL2_net.a"
-              INTERFACE_INCLUDE_DIRECTORIES "$SDLNET_INC")
-          endif()
-          EOF
-          
-          ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
-          [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
-          
-          find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i '/COMPATIBLE_INTERFACE_BOOL/d' {} +
+          # LocateSDL2.cmake direkt auf die .a-Dateien zeigen lassen (ohne PacBrew-CMake-Configs zu laden)
           for f in $(find . -name "LocateSDL2.cmake"); do
             cat << EOF > "$f"
-          find_package(SDL2 REQUIRED CONFIG)
-          find_package(SDL2_mixer REQUIRED CONFIG)
-          find_package(SDL2_net REQUIRED CONFIG)
           set(SDL2_FOUND TRUE)
           set(SDL2_MIXER_FOUND TRUE)
           set(SDL2_NET_FOUND TRUE)
-          if(TARGET SDL2::SDL2-static)
-            set(SDL2_TARGET SDL2::SDL2-static)
-          else()
-            set(SDL2_TARGET SDL2::SDL2)
-          endif()
-          if(TARGET SDL2_mixer::SDL2_mixer-static)
-            set(SDL2_MIXER_TARGET SDL2_mixer::SDL2_mixer-static)
-          else()
-            set(SDL2_MIXER_TARGET SDL2_mixer::SDL2_mixer)
-          endif()
-          set(SDL2_LIBRARIES \${SDL2_TARGET} \${SDL2_MIXER_TARGET} SDL2_net::SDL2_net)
           set(SDL2_INCLUDE_DIRS "$SDL2_INC" "$SDLNET_INC")
+          set(SDL2_LIBRARIES "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2.a")
           EOF
           done
+          
+          # Auch direkte find_package(SDL2...) Aufrufe in src/CMakeLists.txt abfangen
+          sed -i 's/find_package(SDL2.*)//g' src/CMakeLists.txt || true
           sed -i 's/pkg_check_modules(GTK3 gtk+-3.0)//g' src/CMakeLists.txt || true
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
@@ -169,11 +143,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
-            -DSDL2_DIR="$LIB_DIR/cmake/SDL2" \
-            -DSDL2_mixer_DIR="$LIB_DIR/cmake/SDL2_mixer" \
-            -DSDL2_net_DIR="$LIB_DIR/cmake/SDL2_net" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DFORCE_SDL12=OFF \
             -DINTERNAL_ZLIB=ON \
             -DINTERNAL_BZIP2=ON \
             -DINTERNAL_JPEG=ON
