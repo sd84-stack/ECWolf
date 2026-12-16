@@ -110,13 +110,15 @@ jobs:
           ln -sf "$LIB_DIR/libSDL2_net.a" "$LIB_DIR/libSDL2_net.so"
           [ -f "$LIB_DIR/libSDL2_mixer.a" ] && ln -sf "$LIB_DIR/libSDL2_mixer.a" "$LIB_DIR/libSDL2_mixer.so" || true
           
-          # Alle LocateSDL2.cmake-Dateien im Repo finden und ersetzen + COMPATIBLE_INTERFACE_BOOL im SDK entfernen
           find /opt/ps5-payload-sdk -iname "*.cmake" -exec sed -i '/COMPATIBLE_INTERFACE_BOOL/d' {} +
           for f in $(find . -name "LocateSDL2.cmake"); do
             cat << EOF > "$f"
           find_package(SDL2 REQUIRED CONFIG)
           find_package(SDL2_mixer REQUIRED CONFIG)
           find_package(SDL2_net REQUIRED CONFIG)
+          set(SDL2_FOUND TRUE)
+          set(SDL2_MIXER_FOUND TRUE)
+          set(SDL2_NET_FOUND TRUE)
           if(TARGET SDL2::SDL2-static)
             set(SDL2_TARGET SDL2::SDL2-static)
           else()
