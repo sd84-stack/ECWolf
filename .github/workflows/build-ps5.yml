@@ -37,31 +37,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v1.3.2 -R madler/zlib -p "zlib-1.3.2.tar.gz" -D /tmp
-          
-          cat << 'EOF' | sudo tee /usr/local/bin/curl > /dev/null
-          #!/bin/bash
-          if [[ "$*" == *"zlib-1.3.2.tar.gz"* ]]; then
-            out=""
-            prev=""
-            for arg in "$@"; do
-              if [[ "$prev" == "-o" || "$prev" == "--output" ]]; then out="$arg"; fi
-              if [[ "$arg" == --output=* ]]; then out="${arg#--output=}"; fi
-              prev="$arg"
-            done
-            if [[ -n "$out" ]]; then
-              cp /tmp/zlib-1.3.2.tar.gz "$out"
-              exit 0
-            fi
-          fi
-          exec /usr/bin/curl "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/curl
-
           printf '#!/bin/sh\n/usr/bin/sha256sum "$@" || exit 0\n' | sudo tee /usr/local/bin/sha256sum > /dev/null
           sudo chmod +x /usr/local/bin/sha256sum
 
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
+          
+          # zlib.net-URL in den Boilerplate-Skripten durch lokale file://-URL auf /tmp/zlib-1.3.2.tar.gz ersetzen
+          grep -rnw . -e "zlib.net" | cut -d: -f1 | sort -u | xargs -r sed -i -E 's|https?://[^"'\'' ]*zlib-1.3.2.tar.gz|file:///tmp/zlib-1.3.2.tar.gz|g'
           
           make init TITLE_ID="${{ matrix.id }}" APP_NAME="${{ matrix.game }}"
           make deps pacbrew libc PACBREW_PACKAGES="sdl2 SDL2_mixer"
@@ -172,7 +155,6 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || true
           
-          # Exakter Pfad (src/CMakeFiles/engine.dir) + xargs -0 (statt @objs.txt)
           find src/CMakeFiles/engine.dir -name "*.o" -print0 | xargs -0 prospero-ar rcs /tmp/libecwolf_app.a
           prospero-ar t /tmp/libecwolf_app.a | head -n 5
 
