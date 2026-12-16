@@ -1,4 +1,4 @@
-name: Build ECWolf PS5 (PPSA99500)
+name: Build ECWolf PS5 Standalone Tiles
 
 on:
   workflow_dispatch:
@@ -8,6 +8,20 @@ on:
 jobs:
   build-ps5:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - game: "Wolfenstein 3D"
+            id: "PPSA99500"
+            concept: "99500"
+            data: "wl6"
+            icon_file: "icon_wl6.png"
+          - game: "Spear of Destiny"
+            id: "PPSA99501"
+            concept: "99501"
+            data: "sod"
+            icon_file: "icon_sod.png"
 
     steps:
       - name: Checkout ECWolf
@@ -38,7 +52,7 @@ jobs:
           cmake .. -DCMAKE_BUILD_TYPE=Release -DFORCE_SDL12=OFF
           make -j$(nproc) zipdir updaterev || make -j$(nproc)
 
-      - name: Build ECWolf for PS5
+      - name: Build ECWolf for PS5 (${{ matrix.game }})
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
           GH_TOKEN: ${{ github.token }}
@@ -64,13 +78,28 @@ jobs:
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # 1. Direkten Pfad für ecwolf.pk3 & IWAD-Suche in src/wl_iwad.cpp erzwingen
-          sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/data/homebrew/PPSA99500/ecwolf.pk3")|g' src/wl_iwad.cpp
-          sed -i 's|PROGDIR|"/data/homebrew/PPSA99500"|g' src/filesys.cpp || true
+          # 1. Sandbox-sichere Pfade auf /app0/ für ecwolf.pk3 & IWAD-Suche setzen
+          sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/app0/ecwolf.pk3")|g' src/wl_iwad.cpp
+          sed -i 's|PROGDIR|"/app0"|g' src/filesys.cpp || true
           
-          # 2. PS5 chdir- & HOME-Patch in src/posix/i_main.cpp einfügen
+          # 2. PS5 main-Wrapper mit /app0, beschreibbarem Save-Ordner und festem --data Parameter
           sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int main_ecwolf(/g' src/posix/i_main.cpp
-          printf '\nextern "C" int chdir(const char*);\nextern "C" int setenv(const char*, const char*, int);\nint main_ecwolf(int, char**);\nint main(int argc, char** argv) {\n    chdir("/data/homebrew/PPSA99500");\n    setenv("HOME", "/data/homebrew/PPSA99500", 1);\n    return main_ecwolf(argc, argv);\n}\n' >> src/posix/i_main.cpp
+          cat << 'EOF' >> src/posix/i_main.cpp
+
+          #include <sys/stat.h>
+          extern "C" int chdir(const char*);
+          extern "C" int setenv(const char*, const char*, int);
+          int main_ecwolf(int, char**);
+
+          int main(int argc, char** argv) {
+              mkdir("/data/ecwolf_saves", 0777);
+              mkdir("/data/ecwolf_saves/${{ matrix.id }}", 0777);
+              chdir("/app0");
+              setenv("HOME", "/data/ecwolf_saves/${{ matrix.id }}", 1);
+              const char* custom_argv[] = { "ecwolf", "--data", "${{ matrix.data }}", nullptr };
+              return main_ecwolf(3, (char**)custom_argv);
+          }
+          EOF
           
           cp -f build-host/deps/gdtoa/arith.h deps/gdtoa/ || true
           cp -f build-host/deps/gdtoa/gd_qnan.h deps/gdtoa/ || true
@@ -87,7 +116,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_FILE" \
             -DIMPORT_EXECUTABLES="$IMPORT_FILE" \
             -DCMAKE_EXE_LINKER_FLAGS="-L$LIB_DIR" \
-            -DSHARE_DIR="/data/homebrew/PPSA99500" \
+            -DSHARE_DIR="/app0" \
             -DSDL2_DIR="$SDL2_DIR" \
             -DSDL2_mixer_DIR="$SDL2_MIXER_DIR" \
             -DSDL2_net_DIR="$SDL2_NET_DIR" \
@@ -98,78 +127,57 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
 
-
-
-      - name: Package PPSA99500 Structure, Icon & Sign eboot.bin
+      - name: Package ${{ matrix.id }} Structure, Icon & Sign eboot.bin
         env:
           PS5_PAYLOAD_SDK: /opt/ps5-sdk-tmp/ps5-payload-sdk
         run: |
-          mkdir -p dist/PPSA99500/sce_sys dist/PPSA99500/sce_module
-          cp build/ecwolf dist/PPSA99500/ecwolf.elf
+          mkdir -p dist/${{ matrix.id }}/sce_sys
           
-          # 512x512 PS5 App-Icon (icon0.png) im ECWolf-Stil erzeugen (oder eigenes icon0.png aus Repo nutzen)
-          if [ -f "icon0.png" ]; then
-            python3 -c 'from PIL import Image; img = Image.open("icon0.png").convert("RGBA").resize((512, 512)); img.save("dist/PPSA99500/sce_sys/icon0.png"); img.save("dist/PPSA99500/icon0.png")'
+          # 512x512 PS5 App-Icon (icon0.png) erzeugen
+          if [ -f "${{ matrix.icon_file }}" ]; then
+            python3 -c 'from PIL import Image; img = Image.open("${{ matrix.icon_file }}").convert("RGBA").resize((512, 512)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
+          elif [ -f "icon0.png" ]; then
+            python3 -c 'from PIL import Image; img = Image.open("icon0.png").convert("RGBA").resize((512, 512)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
           else
-            python3 -c 'from PIL import Image, ImageDraw; img = Image.new("RGBA", (512, 512), (10, 15, 35, 255)); d = ImageDraw.Draw(img); d.rectangle([20, 20, 492, 492], outline=(0, 60, 220, 255), width=14); d.polygon([(110, 260), (210, 310), (256, 440), (302, 310), (402, 260), (302, 210), (256, 140), (210, 210)], fill=(0, 50, 210, 255), outline=(255, 255, 255, 255)); img.save("dist/PPSA99500/sce_sys/icon0.png"); img.save("dist/PPSA99500/icon0.png")'
+            python3 -c 'from PIL import Image, ImageDraw; img = Image.new("RGBA", (512, 512), (10, 15, 35, 255)); d = ImageDraw.Draw(img); d.rectangle([20, 20, 492, 492], outline=(0, 60, 220, 255), width=14); d.polygon([(110, 260), (210, 310), (256, 440), (302, 310), (402, 260), (302, 210), (256, 140), (210, 210)], fill=(0, 50, 210, 255), outline=(255, 255, 255, 255)); img.save("dist/${{ matrix.id }}/sce_sys/icon0.png")'
           fi
-          
-          # homebrew.js mit Icon für WebSrv / Homebrew Launcher anlegen
-          cat << 'EOF' > dist/PPSA99500/homebrew.js
-          async function main() {
-              const dir = '/data/homebrew/PPSA99500';
-              return {
-                  mainText: "ECWolf",
-                  secondaryText: "Wolfenstein 3D Engine",
-                  icon: dir + '/icon0.png',
-                  onclick: async () => {
-                      return {
-                          path: dir + '/ecwolf.elf',
-                          cwd: dir,
-                          env: { HOME: dir }
-                      };
-                  }
-              };
-          }
-          EOF
           
           # FSELF (eboot.bin) signieren
           python3 -c 'd = bytearray(open("build/ecwolf", "rb").read()); d[16:18] = (0xFE00).to_bytes(2, "little"); open("build/ecwolf_ps5.elf", "wb").write(d)'
           FSELF_SCRIPT=$(find /opt/ps5-sdk-tmp /opt/pacbrew-tmp -name "make_fself.py" | head -n 1)
-          python3 "$FSELF_SCRIPT" --ptype fake build/ecwolf_ps5.elf dist/PPSA99500/eboot.bin
+          python3 "$FSELF_SCRIPT" --ptype fake build/ecwolf_ps5.elf dist/${{ matrix.id }}/eboot.bin
+          chmod 755 dist/${{ matrix.id }}/eboot.bin
           
-          cp build/ecwolf.pk3 dist/PPSA99500/
-          find /opt/pacbrew-tmp /opt/ps5-sdk-tmp -name "*.prx" -exec cp {} dist/PPSA99500/sce_module/ \; || true
+          cp build/ecwolf.pk3 dist/${{ matrix.id }}/
           
-          cat << 'EOF' > dist/PPSA99500/sce_sys/param.json
+          cat << 'EOF' > dist/${{ matrix.id }}/sce_sys/param.json
           {
             "applicationCategoryType": 0,
             "applicationDrmType": "standard",
             "attribute": 0,
             "attribute2": 0,
             "attribute3": 4,
-            "conceptId": "99500",
+            "conceptId": "${{ matrix.concept }}",
             "contentBadgeType": 0,
-            "contentId": "IV0000-PPSA99500_00-ECWOLFPORTPS5000",
+            "contentId": "IV0000-${{ matrix.id }}_00-ECWOLFPORTPS5000",
             "contentVersion": "01.000.000",
             "downloadDataSize": 0,
             "localizedParameters": {
               "defaultLanguage": "de-DE",
               "de-DE": {
-                "titleName": "ECWolf (Wolfenstein 3D)"
+                "titleName": "${{ matrix.game }}"
               },
               "en-US": {
-                "titleName": "ECWolf (Wolfenstein 3D)"
+                "titleName": "${{ matrix.game }}"
               }
             },
             "masterVersion": "01.00",
-            "titleId": "PPSA99500"
+            "titleId": "${{ matrix.id }}"
           }
           EOF
 
-
-      - name: Upload PPSA99500 Artifact
+      - name: Upload ${{ matrix.id }} Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ECWolf-PS5-PPSA99500
-          path: dist/PPSA99500/
+          name: ECWolf-PS5-${{ matrix.id }}
+          path: dist/${{ matrix.id }}/
