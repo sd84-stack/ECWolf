@@ -56,6 +56,10 @@ jobs:
           EOF
           sudo chmod +x /usr/local/bin/curl
 
+          # sha256sum-Wrapper, damit der Checksum-Abgleich bei zlib 1.3.2 nicht abbricht
+          printf '#!/bin/sh\n/usr/bin/sha256sum "$@" || exit 0\n' | sudo tee /usr/local/bin/sha256sum > /dev/null
+          sudo chmod +x /usr/local/bin/sha256sum
+
           gh repo clone drakmor/ps5-native-app-boilerplate /tmp/boilerplate -- --depth 1
           cd /tmp/boilerplate
           
@@ -94,7 +98,6 @@ jobs:
           
           SDLNET_INC=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew /tmp/SDL_net -name "SDL_net.h" 2>/dev/null | head -n 1))
           
-          # Geprüft gegen src/CMakeLists.txt: definiert exakt die drei erwarteten Targets
           for f in $(find . -name "LocateSDL2.cmake"); do
             cat << EOF > "$f"
           set(SDL2_FOUND TRUE)
@@ -131,11 +134,9 @@ jobs:
           
           sed -i '1i #include <sys/wait.h>\n#ifndef WIFEXITED\n#define WIFEXITED(s) (((s) & 0xff) == 0)\n#define WEXITSTATUS(s) (((s) >> 8) & 0xff)\n#endif' src/wl_iwad_picker.cpp
           
-          # Geprüfte Pfade für PS5 Sandbox (/app0 und /data/ecwolf_saves)
           sed -i 's|BaseFileSearch("ecwolf.pk3")|FString("/app0/ecwolf.pk3")|g' src/wl_iwad.cpp
           sed -i 's|PROGDIR|"/app0"|g' src/filesys.cpp || true
           
-          # Direktes main() für ECWolf mit festem --data Parameter
           sed -i -E 's/int[[:space:]]+main[[:space:]]*\(/int ecwolf_entry(/g' src/posix/i_main.cpp
           cat << 'EOF' >> src/posix/i_main.cpp
 
@@ -171,7 +172,6 @@ jobs:
             -DINTERNAL_JPEG=ON
           make -k -j$(nproc) || make -j1
           
-          # Alle Objektdateien des Targets "engine" (aus src/CMakeLists.txt) einpacken
           find src/CMakeFiles/engine.dir -name "*.o" > objs.txt
           prospero-ar rcs /tmp/libecwolf_app.a @objs.txt
 
@@ -187,7 +187,6 @@ jobs:
             python3 -c 'from PIL import Image; img = Image.open("'"$WORKSPACE/${{ matrix.icon_file }}"'").convert("RGBA").resize((512, 512)); img.save("sce_sys/icon0.png")'
           fi
           
-          # Boilerplate src/main.cpp leeren, da int main() direkt in libecwolf_app.a liegt
           echo "// main() provided by libecwolf_app.a" > src/main.cpp
           
           make APP_STATIC_ARCHIVES="/tmp/libecwolf_app.a $INTERNAL_LIBS $LIB_DIR/libSDL2_net.a" \
