@@ -81,8 +81,8 @@ jobs:
             rm -f SDLnet*.o
           fi
           
-          # Exakten Ordner von SDL_net.h ermitteln (/tmp/SDL_net)
-          SDLNET_INC=$(dirname $(find /tmp/SDL_net -name "SDL_net.h" | head -n 1))
+          # SDL_net.h sowohl im PacBrew-Verzeichnis als auch in /tmp/SDL_net suchen
+          SDLNET_INC=$(dirname $(find /opt/ps5-payload-sdk/target/user/homebrew /tmp/SDL_net -name "SDL_net.h" 2>/dev/null | head -n 1))
           
           # Gültige SDL2_netConfig.cmake erzeugen
           mkdir -p "$LIB_DIR/cmake/SDL2_net"
